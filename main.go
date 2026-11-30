@@ -648,14 +648,9 @@ func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
 }
 
 // v.([]any) trả về 2 giá trị: là s và ok
-// Trong đó:
 // Biến		Trả lời câu hỏi								Kiểu
 // s		"Lấy ra được cái gì?"						[]any
 // ok		"Mở hộp có thành công không?"				bool
-
-// Vì sao không gộp thành một?
-// - Vì chỉ nhìn s thì không biết thất bại hay không ? 
-// - Khi v không phải mảng, s là zero value (nil). Nhưng nil cũng là giá trị của một mảng rỗng hợp lệ:
 
 // Ví dụ:
 // v1 := []any{}     // Là mảng, nhưng rỗng
@@ -664,14 +659,7 @@ func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
 // s1, ok1 := v1.([]any)   // s1 = rỗng, ok1 = true
 // s2, ok2 := v2.([]any)   // s2 = nil,  ok2 = false
 // => Nếu chỉ có s, hai trường hợp này trông giống nhau (đều rỗng) nhưng ý nghĩa khác hẳn. ok là thứ phân biệt chúng.
-// => Công thức chung của Go: Mẫu chung của Go: "giá trị" + "có hợp lệ không" tách thành 2 biến, 
-// thay cho việc trả undefined/null như JS.
-
-// + Hàm này sẽ tương đương như sau bên TS:
-// function lenSlice(v: unknown): number {
-//   return Array.isArray(v) ? v.length : 0;
-// }
-
+// => Công thức chung của Go: Mẫu chung của Go: "giá trị" + "có hợp lệ không" tách thành 2 biến, thay cho việc trả undefined/null như JS.
 func lenSlice(v any) int {
 	// Nếu v là mảng JSON (ok == true) thì lấy độ dài, không phải thì trả 0
 	if s, ok := v.([]any); ok {
