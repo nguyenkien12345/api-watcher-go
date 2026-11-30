@@ -51,47 +51,6 @@ type RuleConfigJSON struct {
 	IgnoreKeys []string `json:"ignore_keys"`
 }
 
-// + Watcher quản lý vòng đời quy tắc, đồng bộ hóa file I/O và chống spam thông báo.
-// + Quy ước đặt khoá trong Go:
-// 		- Để ý thứ tự các field: mỗi khoá đặt ngay phía trên những field mà nó bảo vệ
-// + Hai điều cần biết về khoá trong struct:
-// 		- Zero value dùng được ngay: sync.Mutex, sync.RWMutex, sync.Map không cần khởi tạo, vừa khai báo xong là gọi Lock() được
-// 		- Struct chứa khoá thì không được copy: Copy một Watcher thì khoá cũng bị copy theo. Hai bản sẽ khoá hai thứ khác nhau, coi như không khoá gì cả. Vì thế Watcher luôn được truyền đi bằng con trỏ (*Watcher). Lệnh go vet sẽ cảnh báo nếu bạn lỡ copy
-
-// + Cách phân biệt sync.RWMutex và sync.Mutex
-// - Cả hai đều là khoá: dùng để bắt các goroutine xếp hàng khi đụng vào cùng một dữ liệu. Khác nhau ở chỗ ai được vào cùng lúc
-
-// ===== sync.Mutex =====
-// - Cách khoá: Lock() / Unlock()
-// - Số người vào cùng lúc: Đúng 1 người, bất kể đọc hay ghi
-// ====================
-
-// ===== sync.RWMutex =====
-// - Cách khoá: 
-// 		- Khoá ghi: Lock() / Unlock()
-// 		- Khoá đọc: RLock() / RUnlock()
-// - Số người vào cùng lúc: Nhiều người đọc cùng lúc, hoặc đúng 1 người ghi
-// ====================
-
-// ===== Ví dụ dễ hình dung về sync.Mutex và sync.RWMutex: bảng thông báo ở sảnh ===== 
-// - Mutex: bảng thông báo nằm trong phòng chỉ vừa 1 người. Đọc hay dán đều phải xếp hàng vào từng người một. Có 100 người chỉ muốn đọc cũng phải đứng chờ nhau.
-
-// - RWMutex: bảng thông báo nằm ở sảnh rộng. 100 người đứng đọc cùng lúc thoải mái. Nhưng khi có người cần dán thông báo mới, họ hô "tạm dừng": mọi người đọc xong thì lùi ra, người đó dán một mình, dán xong thì mọi người lại đọc tiếp.
-// ==========
-
-// ===== Luật của RWMutex =====
-// mu.RLock()    // xin quyền đọc
-// mu.RUnlock()  // trả quyền đọc
-
-// mu.Lock()     // xin quyền ghi
-// mu.Unlock()   // trả quyền ghi
-
-// - Nhiều RLock() cùng lúc: được
-// - Lock() đang giữ: mọi RLock() và Lock() khác phải chờ
-// - RLock() đang giữ: Lock() phải chờ tất cả người đọc xong
-// => Ghi vào dữ liệu thì không ai khác được đọc (sẽ đọc phải dữ liệu đang sửa dở), nhưng đọc với đọc thì không ảnh hưởng nhau
-// =========================
-
 type Watcher struct {
 	cfg         Config
 
@@ -112,26 +71,19 @@ type Watcher struct {
 	lastToasted map[string]time.Time
 }
 
-// - Go không có constructor, chỉ có quy ước đặt tên NewXxx
-// - Go không có class hay new Class(). Thay vào đó, người ta viết một hàm bình thường tên NewTên để tạo và trả về giá trị
-// - Hàm này trả về 2 giá trị (*Watcher, error) thay cho try/catch
-// - Go không có exception. Hàm nào có thể thất bại thì trả thêm một giá trị error ở cuối
-// 			- Thành công: error là nil (tương đương "không có lỗi")
-// 			- Thất bại: error có nội dung, và giá trị còn lại thường là nil
-
 // + w := &Watcher{...}: tạo struct và lấy con trỏ luôn
 // + Watcher{...} tạo Watcher, & lấy địa chỉ → w có kiểu *Watcher
-// + := vừa khai báo vừa gán, giống const w = ... trong typescript (nhưng w vẫn đổi được)
 func NewWatcher(cfg Config) (*Watcher, error) {
 	w := &Watcher{
-		// Các field khác như rulesMu, rules, rulesModTime, fileLocks,... không cần điền vì zero value của chúng dùng được ngay
+		// Các field rulesMu, rules, rulesModTime, fileLocks,... không cần điền vì zero value của chúng dùng được ngay
 		// Riêng lastToasted bắt buộc phải make(...), nếu không nó là map nil và ghi vào sẽ panic
 		cfg:         cfg,
 		lastToasted: make(map[string]time.Time),
 	}
-    // Phần trước dấu ; chạy trước và tạo biến err. Phần sau dấu ; là điều kiện. Biến err chỉ tồn tại trong khối if này, ra ngoài là mất, nên không làm rối code
+
+    // Phần trước dấu ; chạy trước và tạo biến err. Phần sau dấu ; là điều kiện. Biến err chỉ tồn tại trong khối if này, ra ngoài khối if này là mất
 	if err := w.reloadRulesIfNeeded(true); err != nil {
-		// Lỗi: trả nil cho *Watcher (không có Watcher nào dùng được) kèm lỗi
+		// Lỗi: trả nil cho *Watcher kèm lỗi
 		return nil, err
 	}
 
@@ -442,13 +394,28 @@ func isTrackableMethod(method string) bool {
 	}
 }
 
+// + Hàm này là người gác cổng. Mỗi response từ server về đều qua đây trước, và chỉ response nào trả true mới được tiếp tục đọc body, giải nén, so sánh.
+// + Hai tham số do goproxy truyền vào:
+// - resp *http.Response: response từ server (status, header, body).
+// - ctx *goproxy.ProxyCtx: ngữ cảnh của lượt này. ctx.Req là request gốc trình duyệt đã gửi, cần nó để biết method và URL.
 func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
+	// Điều kiện			Khi nào xảy ra																Nếu không kiểm tra
+	// resp == nil			Server sập, mất mạng, timeout. goproxy vẫn gọi hàm này nhưng truyền nil		resp.Body → panic
+	// resp.Body == nil		Response không có body														Đọc body → panic
+	// ctx == nil			Gọi sai cách (hiếm)															ctx.Req → panic
+	// ctx.Req == nil		Ngữ cảnh thiếu request gốc													ctx.Req.Method → panic
+	// ctx.Req.URL == nil	Request thiếu URL															matchRules dùng req.URL.String() → panic
+	// Kết luận: Go không có ?. như JS, nên phải viết dài thế này
 	if resp == nil || resp.Body == nil || ctx == nil || ctx.Req == nil || ctx.Req.URL == nil {
 		return false
 	}
+
+	// Lọc method
 	if !isTrackableMethod(ctx.Req.Method) {
 		return false
 	}
+
+	// Lọc status code
 	// Bỏ qua các response không mang dữ liệu chuẩn (304 Not Modified, 204 No Content, 4xx, 5xx)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 ||
 		resp.StatusCode == http.StatusNoContent ||
@@ -768,11 +735,17 @@ func writeFileAtomic(targetPath string, content []byte) error {
 	return nil
 }
 
+// Hàm này nhận đường dẫn file bản gốc, trả về đường dẫn file diff tương ứng bằng cách chèn _diff vào trước phần đuôi file.
 func buildDiffPath(targetPath string) string {
-	ext := filepath.Ext(targetPath)
+	// VD: targetPath là "out/users.json"
+	ext := filepath.Ext(targetPath) // Lấy ra đuôi file => ".json"  (có cả dấu chấm)
+
 	if ext == "" {
 		return targetPath + "_diff.json"
 	}
+
+	// VD: strings.TrimSuffix("out/users.json", ".json")   // "out/users"
+	// Nó cắt đúng chuỗi ext ở cuối (nếu có), không đụng chỗ khác. Giống str.slice(0, -ext.length) nhưng an toàn hơn: nếu chuỗi không kết thúc bằng ext thì trả nguyên xi, không cắt nhầm
 	return strings.TrimSuffix(targetPath, ext) + "_diff" + ext
 }
 

@@ -1,11 +1,8 @@
-++++++++++ Những điểm Go đáng chú ý ++++++++++
-++++++++++++++++++++ Go không có từ khoá export hay public/private. Quy tắc chỉ là ++++++++++++++++++++
 ① Chữ viết hoa đầu tên <=> public → package khác truy cập được (exported)
 VD: Addr viết hoa chữ đầu
 
 ② Chữ viết thường đầu tên <=> private → chỉ dùng trong package hiện tại
 VD: addr viết thường
-++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 Kết luận: Điều này quan trọng vì thư viện encoding/json chỉ đọc/ghi được field viết hoa
 
@@ -48,3 +45,36 @@ a := Config{IgnoreKeys: []string{"id", "ts"}}
 b := a
 b.IgnoreKeys[0] = "HACKED"
 fmt.Println(a.IgnoreKeys[0]) "HACKED" 😱
+
++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+++++++++++ Cách phân biệt sync.RWMutex và sync.Mutex ++++++++++
+- Cả hai đều là khoá: dùng để bắt các goroutine xếp hàng khi đụng vào cùng một dữ liệu. Khác nhau ở chỗ ai được vào cùng lúc
+- ===== sync.Mutex =====
+- Cách khoá: Lock() / Unlock()
+- Số người vào cùng lúc: Đúng 1 người, bất kể đọc hay ghi
+
+===== sync.RWMutex =====
++ Cách khoá:
+- Khoá ghi: Lock() / Unlock()
+- Khoá đọc: RLock() / RUnlock()
+=> Số người vào cùng lúc: Nhiều người đọc cùng lúc, hoặc đúng 1 người ghi
+
+===== Ví dụ dễ hình dung về sync.Mutex và sync.RWMutex: bảng thông báo ở sảnh ===== 
+- Mutex: bảng thông báo nằm trong phòng chỉ vừa 1 người. Đọc hay dán đều phải xếp hàng vào từng người một. Có 100 người chỉ muốn đọc cũng phải đứng chờ nhau.
+- RWMutex: bảng thông báo nằm ở sảnh rộng. 100 người đứng đọc cùng lúc thoải mái. Nhưng khi có người cần dán thông báo mới, họ hô "tạm dừng": mọi người đọc xong thì lùi ra, người đó dán một mình, dán xong thì mọi người lại đọc tiếp.
+
+===== Luật của RWMutex =====
+- mu.RLock(): xin quyền đọc
+- mu.RUnlock(): trả quyền đọc
+
+- mu.Lock(): xin quyền ghi
+- mu.Unlock(): trả quyền ghi
+
+- Nhiều RLock() cùng lúc: được
+- Lock() đang giữ: mọi RLock() và Lock() khác phải chờ
+- RLock() đang giữ: Lock() phải chờ tất cả người đọc xong
+=> Ghi vào dữ liệu thì không ai khác được đọc (sẽ đọc phải dữ liệu đang sửa dở), nhưng đọc với đọc thì không ảnh hưởng nhau
+
++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ := vừa khai báo vừa gán, giống const w = ... trong typescript (nhưng w vẫn đổi được)
