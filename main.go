@@ -784,15 +784,7 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 
 // - Tạo sẵn một bộ lọc regex để tìm các ký tự không an toàn khi dùng làm tên file (khoảng trắng, /, ?, :, *...)
 // VD: _api_users_page_1 => api_users_page_1.json
-
-// Go có hai hàm:
-
-// Hàm								Khi regex sai
-// regexp.Compile(...)				Trả về (*Regexp, error) để bạn tự xử lý
-// regexp.MustCompile(...)			Panic ngay
-
 // - Biến này nằm ngoài mọi hàm, nên chỉ được biên dịch một lần khi chương trình khởi động, rồi mọi lần gọi buildRule dùng lại. Biên dịch regex khá tốn, đặt trong hàm là phí vì mỗi lần gọi lại biên dịch lại. Tương tự việc bạn khai báo const re = /.../ ở đầu file JS thay vì trong hàm.
-// - Regex của Go là an toàn khi dùng đồng thời nhiều goroutine, nên dùng chung một biến không cần khoá
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
 func buildRule(pattern, outputPath string, methods, ignoreKeys []string, defaultOutDir string) Rule {
