@@ -141,19 +141,16 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 	return nil
 }
 
-// matchRules nhận một request, trả về danh sách các Rule khớp với request hiện tại
-// - Thoát sớm nếu request hỏng (nil)
-// - Kiểm tra xem rules.json có đổi không, đổi thì nạp lại (hot-reload)
-// - Duyệt từng rule, giữ lại rule nào khớp URL và method
+// + Hàm matchRules nhận một request, trả về danh sách các Rule khớp với request hiện tại
 func (w *Watcher) matchRules(req *http.Request) []Rule {
 	if req == nil || req.URL == nil {
 		return nil
 	}
 
-	// - Kiểm tra hot-reload nhẹ nhàng trước khi match
-	// - false = "chỉ nạp lại nếu file đã đổi"
+	// + Kiểm tra hot-reload trước khi match:
+	// - Tham số false trong reloadRulesIfNeeded có nghĩa là "chỉ nạp lại nếu file đã đổi"
 	// - Nếu nạp lỗi (ví dụ bạn đang sửa rules.json dở dang, JSON sai cú pháp), chương trình chỉ ghi log rồi đi tiếp với rule cũ, không return. Nhờ vậy sửa file sai không làm proxy ngừng hoạt động
-	// - log.Printf giống console.log có định dạng. %v là chỗ điền giá trị bất kỳ (ở đây là lỗi)
+	// - log.Printf giống console.log. %v là chỗ điền giá trị bất kỳ (ở đây là lỗi)
 	if err := w.reloadRulesIfNeeded(false); err != nil {
 		log.Printf("⚠️ Cảnh báo reload rules: %v (giữ nguyên cấu hình cũ)", err)
 	}
@@ -163,31 +160,26 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 	method := strings.ToUpper(req.Method)
 
 	// - RLock() là khoá đọc (nhiều goroutine cùng đọc được, nhưng chặn người ghi). Cần khoá vì reloadRulesIfNeeded ở goroutine khác có thể đang thay cả danh sách rules đúng lúc ta duyệt
-	// - Hẹn trước: lúc hàm thoát thì nhả khoá
 	// - Chúng ta sẽ không viết RUnlock() ở cuối hàm. Vì hàm có thể thoát ở nhiều chỗ (nhiều return, hoặc panic)
 	// - Quên nhả khoá một lần là mọi request sau bị treo mãi. Đặt defer ngay sau Lock thì không thể quên. So với JS thì nó giống finally, nhưng viết ngay cạnh chỗ khoá thay vì dồn xuống cuối
 	// - Quy tắc: Lock() xong thì dòng kế tiếp là defer Unlock()
-	w.rulesMu.RLock()
 	// - defer nghĩa là: "chạy dòng này khi hàm kết thúc", bất kể kết thúc bằng cách nào
+	w.rulesMu.RLock()
 	defer w.rulesMu.RUnlock()
 
-	// Tại sao lại phải khai báo 2 dòng w.rulesMu.RLock() và defer w.rulesMu.RUnlock() vào trong hàm matchRules này nhỉ ?
+	// + Tại sao lại phải khai báo 2 dòng w.rulesMu.RLock() và defer w.rulesMu.RUnlock() vào trong hàm matchRules này nhỉ ?
 	// => Trong hàm này, dữ liệu dùng chung là w.rules. Vậy liệu có ai đang ghi vào nó => Chính là hàm reloadRulesIfNeeded
 	// - Hàm này chạy khi rules.json bị sửa, và nó chạy trong goroutine của một request nào đó, cùng lúc với các request khác đang duyệt w.rules. Tức là:
 	// => Không khoá thì A có thể đọc phải dữ liệu đang bị thay (Go gọi là data race), kết quả sai hoặc crash khó đoán. Có RLock thì B (cần Lock) phải chờ A đọc xong mới được thay
 	// => Quy tắc nhận biết nhanh: khoá khi đụng vào field của w (Watcher) (dữ liệu chia sẻ), không cần khoá với biến cục bộ
 
-	// Request A: đang for _, r := range w.rules { ... }   ← đọc giữa chừng
-	// Request B: w.rules = merged                         ← thay mất danh sách
-
-	// matched bắt đầu là slice nil, và append làm việc tốt với nil
 	var matched []Rule
 
-	// Go chỉ có for, không có while/forEach. range trả về 2 giá trị: chỉ số và phần tử. Ở đây không cần chỉ số nên dùng _ bỏ qua. Tương đương for (const r of rules) trong JS
+	// - Go chỉ có for, không có while/forEach.
+	// - range trả về 2 giá trị: chỉ số và phần tử. Ở đây không cần chỉ số nên dùng _ bỏ qua. Tương đương for (const r of rules) trong JS
 	for _, r := range w.rules {
-		// Giống fullURL.includes(pattern). Lưu ý đây là khớp chuỗi con, không phải regex hay khớp đường dẫn chính xác. Pattern /api/users sẽ khớp cả /api/users/5 và /v2/api/users-old
+		// VD: Pattern /api/users sẽ khớp cả /api/users/5 và /v2/api/users-old
 		if !strings.Contains(fullURL, r.Pattern) {
-			// continue: bỏ qua rule này, sang rule kế
 			continue
 		}
 
@@ -198,8 +190,6 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 
 		// Lưu ý phải gán lại: matched = append(matched, r), vì append có thể trả về một slice mới. Viết append(matched, r) mà không gán là kết quả bị vứt đi.
 		matched = append(matched, r)
-
-		// r là bản copy: mỗi vòng, r là bản copy của phần tử (nhớ lại: struct bị copy khi gán). Ở đây không sao vì chỉ đọc. Nhưng Rule chứa 2 map, và map thì copy chỉ sao chép tham chiếu, nên các Rule trong matched vẫn dùng chung map với w.rules. Vì code không ghi vào map nên an toàn
 	}
 	return matched
 }
