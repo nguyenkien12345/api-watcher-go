@@ -490,14 +490,10 @@ func normalizePayload(raw []byte, ignoreKeys map[string]bool) ([]byte, any) {
 	return formatted, data
 }
 
-// Hàm này nhận một cục JSON đã parse (có thể lồng nhiều tầng) và trả về bản đã xoá hết các key nằm trong danh sách bỏ qua (như timestamp, requestId), ở mọi độ sâu
+// Hàm stripIgnoredKeys nhận một cục JSON đã parse (có thể lồng nhiều tầng) và trả về bản đã xoá hết các key nằm trong danh sách bỏ qua (như timestamp, requestId), ở mọi độ sâu
 // Nó dùng đệ quy: gặp object thì duyệt từng key, gặp mảng thì duyệt từng phần tử, và mỗi con lại gọi chính hàm này
 func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 	// Chữ type ở đây là từ khoá. Viết v.(type) ngoài switch là lỗi compile. Trong đó val là biến mới, type hỏi "v là kiểu gì?". v.(type) chính là họ hàng của actual.(*sync.Mutex)
-	// So với JS:
-	// - if (Array.isArray(v)) { ... }            // hỏi: có phải mảng không?
-	// - else if (v && typeof v === "object") { ... }   // hỏi: có phải object không?
-	// => Go gom tất cả vào một switch gọn hơn, và sau khi hỏi xong thì compiler biết chắc kiểu, không cần as
 	switch val := v.(type) {
 	
 	// v là object → val có kiểu map[string]any
@@ -533,7 +529,6 @@ func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 
 		// - make với tham số thứ hai là dung lượng dự trù: báo trước sẽ chứa tối đa len(val) phần tử để Go cấp phát một lần, khỏi phải nới rộng nhiều lần
 		// - Nếu bỏ len(val) thì code vẫn hoạt động hoàn toàn bình thường. Việc có thêm len(val) báo trước  "mình sắp bỏ khoảng chừng bấy nhiêu phần tử vào", để Go cấp phát đủ chỗ một lần. Không báo thì map bắt đầu nhỏ, rồi cứ đầy lại phải nới rộng và chép dữ liệu sang chỗ mới, lặp lại nhiều lần
-		// Giống như dọn nhà: biết trước có 100 món đồ thì thuê luôn xe tải đủ lớn, thay vì mang từng thùng nhỏ rồi phải đổi xe nhiều lần.
 		cleaned := make(map[string]any, len(val))
 
 		// - range trên map trả key và value (khác với slice là chỉ số và phần tử)
@@ -543,7 +538,7 @@ func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 				continue
 			}
 
-			// - Giá trị con (child) được đệ quy xử lý tiếp, nên key nằm sâu bao nhiêu tầng cũng bị bỏ
+			// - Giá trị con (child) được đệ quy xử lý tiếp
 			cleaned[k] = stripIgnoredKeys(child, ignoreKeys)
 		}
 		return cleaned
@@ -569,7 +564,6 @@ func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 		}
 		return val
 	
-	// Còn lại (string, số, bool, nil) → val vẫn là any
 	// Chuỗi, số, bool, nil không có key con nên trả nguyên xi. Đây cũng là điều kiện dừng của đệ quy
 	default:
 		return v
