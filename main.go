@@ -934,8 +934,25 @@ func ensureCACert(caFile string) error {
 	return nil
 }
 
+// - Hàm này đọc các tham số người dùng gõ trên dòng lệnh (-addr, -watch...), rồi gom chúng vào một struct Config để trả về
+// Ví dụ: go run . -addr :9000 -ignore-keys "timestamp,requestId" -toast-cooldown 10s
+
+// - Mỗi hàm flag.Xxx nhận 3 thứ: tên cờ, giá trị mặc định, mô tả. Tên hàm quyết định kiểu dữ liệu:
+// Hàm				Kiểu			Ví dụ gõ trên CLI
+// flag.String		string			-addr :9000
+// flag.Int64		int64			-max-body-mb 20
+// flag.Bool		bool			-strip-cache=false
+// flag.Duration	time.Duration	-toast-cooldown 10s
+
+// - Gõ go run . -h là Go tự in danh sách toàn bộ cờ kèm mô tả và giá trị mặc định, bạn không phải viết phần help
+
 func parseFlags() Config {
+	// - Các hàm flag.String(...) trả về *string (con trỏ), không phải string. Lý do: lúc gọi flag.String, chương trình chưa đọc dòng lệnh. 
+	// - Nó chỉ "đăng ký" cờ và trả về một ô nhớ trống kèm giá trị mặc định. Mãi tới dòng flag.Parse() mới điền giá trị thật vào ô đó.
+	// - Giống như bạn đưa người ta tờ giấy ghi số ngăn tủ (con trỏ) trước, đến khi có dữ liệu thật mới bỏ vào ngăn đó. Ai cầm tờ giấy mở ra đều thấy giá trị mới nhất.
+	// - Vì vậy dấu * ở các dòng cuối là mở ngăn tủ lấy giá trị (dereference).
 	addr := flag.String("addr", "127.0.0.1:8888", "Địa chỉ và cổng lắng nghe của Proxy")
+	//                   ^tên cờ ^giá trị mặc định ^mô tả (hiện khi gõ -h)
 	rulesPath := flag.String("rules", "rules.json", "Đường dẫn tới file cấu hình rules JSON")
 	watch := flag.String("watch", "", "Danh sách rule truyền động (VD: 'api/users=./out/u.json,api/orders')")
 	outDir := flag.String("out-dir", "./output", "Thư mục lưu file mặc định khi không chỉ định đường dẫn")
@@ -943,9 +960,17 @@ func parseFlags() Config {
 	ignore := flag.String("ignore-keys", "", "Các JSON key động cần bỏ qua khi so sánh, cách nhau bởi dấu phẩy (VD: 'timestamp,requestId')")
 	maxBodyMB := flag.Int64("max-body-mb", 10, "Giới hạn kích thước response body tối đa (MB)")
 	cooldown := flag.Duration("toast-cooldown", 3*time.Second, "Thời gian nghỉ tối thiểu giữa 2 lần bắn Toast cho cùng 1 API")
-	stripCache := flag.Bool("strip-cache", true, "Xóa If-None-Match/If-Modified-Since để tránh server trả về 304 rỗng")
+	stripCacheHeaders := flag.Bool("strip-cache", true, "Xóa If-None-Match/If-Modified-Since để tránh server trả về 304 rỗng")
+	// - flag.Parse(): Dòng này mới thực sự đọc os.Args và điền giá trị. Mọi *addr, *watch... chỉ có giá trị đúng sau dòng này. Nếu gõ sai kiểu (ví dụ -max-body-mb abc) hoặc cờ không tồn tại, flag.Parse tự in lỗi và thoát chương trình
 	flag.Parse()
 
+	if *maxBodyMB <= 0 {
+		log.Fatal("-max-body-mb phải lớn hơn 0")
+	}
+
+	// Xử lý ignoreKeys:
+	// - Split("timestamp,requestId", ",") tách thành ["timestamp", "requestId"] (giống .split(",") của JS). 
+	// - Cần if vì chuỗi rỗng mà Split sẽ trả [""] (một phần tử rỗng) thay vì mảng rỗng
 	var ignoreKeys []string
 	if strings.TrimSpace(*ignore) != "" {
 		ignoreKeys = strings.Split(*ignore, ",")
@@ -960,7 +985,7 @@ func parseFlags() Config {
 		IgnoreKeys:    ignoreKeys,
 		MaxBodyBytes:  (*maxBodyMB) * 1024 * 1024,
 		ToastCooldown: *cooldown,
-		StripCacheHeaders: *stripCache,
+		StripCacheHeaders: *stripCacheHeaders,
 	}
 }
 
