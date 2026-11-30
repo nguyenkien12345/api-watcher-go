@@ -910,15 +910,26 @@ func mergeRules(fileRules, inlineRules []Rule) []Rule {
 	return merged
 }
 
+// - Hàm này đảm bảo file chứng chỉ CA (ca.crt) tồn tại trên đĩa
+// - Proxy muốn đọc được nội dung HTTPS thì phải "đóng giả" server, và trình duyệt chỉ chấp nhận nếu bạn tin tưởng chứng chỉ của proxy. 
+// - File ca.crt chính là chứng chỉ đó, bạn import vào trình duyệt/hệ điều hành một lần. Nếu không, mọi trang HTTPS sẽ báo lỗi chứng chỉ
+// - Hàm này chỉ ghi nó ra file để bạn lấy đi import
 func ensureCACert(caFile string) error {
+	// - os.Stat hỏi hệ điều hành về file, trả 2 giá trị: thông tin file và error. Ở đây không cần thông tin file nên dùng _ bỏ đi, chỉ quan tâm err. Có 3 khả năng:
+	// err									Ý nghĩa												Hàm làm gì
+	// nil									File đã tồn tại										return nil, xong việc
+	// lỗi "không tồn tại"					File chưa có										Không return, chạy tiếp xuống để tạo
+	// lỗi khác								Có chuyện lạ (không đủ quyền, đĩa hỏng...)			return err, báo lỗi
 	if _, err := os.Stat(caFile); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return err
 	}
+	// Chỉ chạy tới đây khi file chưa có. writeFileAtomic là hàm ghi file an toàn
 	if err := writeFileAtomic(caFile, goproxy.CA_CERT); err != nil {
 		return err
 	}
+	// %q in chuỗi kèm dấu nháy kép: "ca.crt", tiện để thấy rõ tên file có khoảng trắng hay không
 	log.Printf("🔑 Đã tạo file chứng chỉ %q. Hãy import vào trình duyệt/Keychain để bắt HTTPS!", caFile)
 	return nil
 }
