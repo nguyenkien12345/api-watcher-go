@@ -27,22 +27,22 @@ import (
 )
 
 type Config struct {
-	Addr          string 		// Cờ CLI: -addr 			=> Giá trị mặc định: 127.0.0.1:8888 	=> Ý nghĩa: Địa chỉ proxy lắng nghe. Bạn cấu hình trình duyệt dùng proxy tại địa chỉ này
-	RulesPath     string 		// Cờ CLI: -rules 			=> Giá trị mặc định: rules.json 		=> Ý nghĩa: File khai báo những API cần theo dõi
-	InlineRules   string 		// Cờ CLI: -watch 			=> Giá trị mặc định: "" 				=> Ý nghĩa: Khai báo rule thẳng trên dòng lệnh, không cần file
-	OutputDir     string 		// Cờ CLI: -out-dir 		=> Giá trị mặc định: ./output 			=> Ý nghĩa: Thư mục lưu file JSON nếu rule không chỉ định đường dẫn
-	CAFile        string 		// Cờ CLI: -ca-file 		=> Giá trị mặc định: ca.crt 			=> Ý nghĩa: Chứng chỉ để proxy giải mã được HTTPS. Phải import vào máy thì mới đọc được nội dung các trang https
-	IgnoreKeys    []string 		// Cờ CLI: -ignore-keys 	=> Giá trị mặc định: rỗng 				=> Ý nghĩa: Các key luôn thay đổi (timestamp, requestId...) cần bỏ qua khi so sánh, nếu không thì lần nào cũng báo diff
-	MaxBodyBytes  int64 		// Cờ CLI: -max-body-mb 	=> Giá trị mặc định: 10 MB 				=> Ý nghĩa: Response lớn hơn mức này thì bỏ qua để không tốn RAM
-	ToastCooldown time.Duration // Cờ CLI: -toast-cooldown 	=> Giá trị mặc định: 3s 				=> Ý nghĩa: Một API thì tối đa 3 giây mới hiện thông báo một lần, chống spam
-	StripCacheHeaders bool 		// Cờ CLI: -strip-cache 	=> Giá trị mặc định: true 				=> Ý nghĩa: Xoá header cache khỏi request để server luôn trả dữ liệu thật, không trả 304 Not Modified rỗng
+	Addr              string        // Cờ CLI: -addr 			=> Giá trị mặc định: 127.0.0.1:8888 	=> Ý nghĩa: Địa chỉ proxy lắng nghe. Bạn cấu hình trình duyệt dùng proxy tại địa chỉ này
+	RulesPath         string        // Cờ CLI: -rules 			=> Giá trị mặc định: rules.json 		=> Ý nghĩa: File khai báo những API cần theo dõi
+	InlineRules       string        // Cờ CLI: -watch 			=> Giá trị mặc định: "" 				=> Ý nghĩa: Khai báo rule thẳng trên dòng lệnh, không cần file
+	OutputDir         string        // Cờ CLI: -out-dir 		=> Giá trị mặc định: ./output 			=> Ý nghĩa: Thư mục lưu file JSON nếu rule không chỉ định đường dẫn
+	CAFile            string        // Cờ CLI: -ca-file 		=> Giá trị mặc định: ca.crt 			=> Ý nghĩa: Chứng chỉ để proxy giải mã được HTTPS. Phải import vào máy thì mới đọc được nội dung các trang https
+	IgnoreKeys        []string      // Cờ CLI: -ignore-keys 	=> Giá trị mặc định: rỗng 				=> Ý nghĩa: Các key luôn thay đổi (timestamp, requestId...) cần bỏ qua khi so sánh, nếu không thì lần nào cũng báo diff
+	MaxBodyBytes      int64         // Cờ CLI: -max-body-mb 	=> Giá trị mặc định: 10 MB 				=> Ý nghĩa: Response lớn hơn mức này thì bỏ qua để không tốn RAM
+	ToastCooldown     time.Duration // Cờ CLI: -toast-cooldown 	=> Giá trị mặc định: 3s 				=> Ý nghĩa: Một API thì tối đa 3 giây mới hiện thông báo một lần, chống spam
+	StripCacheHeaders bool          // Cờ CLI: -strip-cache 	=> Giá trị mặc định: true 				=> Ý nghĩa: Xoá header cache khỏi request để server luôn trả dữ liệu thật, không trả 304 Not Modified rỗng
 }
 
 type Rule struct {
-	Pattern    string				 // chuỗi để so khớp URL, ví dụ "/api/orders"
-	OutputPath string				 // file lưu bản gốc
-	Methods    map[string]bool       // các HTTP method được theo dõi
-	IgnoreKeys map[string]bool       // các key JSON bỏ qua khi so sánh
+	Pattern    string          // chuỗi để so khớp URL, ví dụ "/api/orders"
+	OutputPath string          // file lưu bản gốc
+	Methods    map[string]bool // các HTTP method được theo dõi
+	IgnoreKeys map[string]bool // các key JSON bỏ qua khi so sánh
 }
 
 type RuleConfigJSON struct {
@@ -52,17 +52,17 @@ type RuleConfigJSON struct {
 }
 
 type Watcher struct {
-	cfg         Config
+	cfg Config
 
 	// - rulesMu là khoá bảo vệ 2 field rules và rulesModTime
-	rulesMu     sync.RWMutex
-	rules       []Rule
-	rulesModTime    time.Time
+	rulesMu      sync.RWMutex
+	rules        []Rule
+	rulesModTime time.Time
 
-	fileLocks   sync.Map
+	fileLocks sync.Map
 
 	// - toastMu là khoá bảo vệ field lastToasted
-	toastMu     sync.Mutex
+	toastMu sync.Mutex
 
 	// - Mỗi lần muốn khởi tạo giá trị của thằng lastToasted thì bắt buộc phải dùng make
 	// - make là bước tạo ra cái map thật để ghi vào được. make(...) là cách phổ biến hơn khi map bắt đầu rỗng
@@ -81,7 +81,7 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 		lastToasted: make(map[string]time.Time),
 	}
 
-    // Phần trước dấu ; chạy trước và tạo biến err. Phần sau dấu ; là điều kiện. Biến err chỉ tồn tại trong khối if này, ra ngoài khối if này là mất
+	// Phần trước dấu ; chạy trước và tạo biến err. Phần sau dấu ; là điều kiện. Biến err chỉ tồn tại trong khối if này, ra ngoài khối if này là mất
 	if err := w.reloadRulesIfNeeded(true); err != nil {
 		// Lỗi: trả nil cho *Watcher kèm lỗi
 		return nil, err
@@ -198,10 +198,10 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 // nhằm tránh việc server trả về định dạng nén lạ (Brotli/Zstd) hoặc 304 Not Modified.
 
 // + Hàm này là "callback" do goproxy gọi. Chúng ta sẽ không tự gọi hàm này
-// + Mỗi request đi qua proxy, thư viện sẽ gọi HandleRequest. Vì vậy chữ ký hàm phải khớp đúng thứ thư viện yêu cầu (tham số và kiểu trả về), 
+// + Mỗi request đi qua proxy, thư viện sẽ gọi HandleRequest. Vì vậy chữ ký hàm phải khớp đúng thứ thư viện yêu cầu (tham số và kiểu trả về),
 // sai một chút là lỗi compile
 
-// + 2 tham số đầu vào req *http.Request, _ *goproxy.ProxyCtx: 
+// + 2 tham số đầu vào req *http.Request, _ *goproxy.ProxyCtx:
 // Đây là 2 thứ goproxy tự đưa cho bạn mỗi khi có một request đi qua. Bạn không tự gọi hàm, nên không tự chọn tham số, thư viện đưa gì thì mình nhận nấy
 // + Hàm này trả về 2 giá trị: *http.Request, *http.Response. Dấu * ở cả hai tham số chứng tỏ cả hai đều là con trỏ: bạn nhận đúng bản gốc, không phải bản copy
 
@@ -236,7 +236,7 @@ func (w *Watcher) HandleRequest(req *http.Request, _ *goproxy.ProxyCtx) (*http.R
 	// - Chỉ chấp nhận gzip/deflate để đảm bảo luôn giải nén được nội dung
 	// - req là con trỏ, nên sửa req.Header là sửa thẳng request gốc đang đi qua proxy, không phải bản copy
 	// - Đặt (ghi đè nếu đã có)
-	// - Trình duyệt thường báo "tôi nhận được gzip, br, zstd". Server hay chọn Brotli (br) hoặc Zstd, mà code extractResponseBody chỉ giải nén được gzip và deflate. 
+	// - Trình duyệt thường báo "tôi nhận được gzip, br, zstd". Server hay chọn Brotli (br) hoặc Zstd, mà code extractResponseBody chỉ giải nén được gzip và deflate.
 	// Ghi đè header này ép server chỉ dùng hai loại đó, nên body luôn đọc được
 	req.Header.Set("Accept-Encoding", "gzip, deflate")
 
@@ -328,7 +328,7 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	return nil
 }
 
-// Hàm này nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá". 
+// Hàm này nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
 // Hàm này là người giữ kho có nhiệm vụ như sau:
 // - 1) File đã có khoá thì trả lại đúng chiếc khoá cũ.
 // - 2) File chưa có khoá thì tạo khoá mới, cất vào kho, rồi trả về.
@@ -340,11 +340,11 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 // - Nếu viết func (w Watcher) không có *, mỗi lần gọi method sẽ là một bản copy của Watcher kèm khoá bị copy, coi như không khoá gì
 // => Quy tắc nhanh: method cần sửa struct, hoặc struct chứa mutex, hoặc struct lớn, thì dùng *. Gần như mọi method bạn viết sẽ dùng *
 // => Vì sao phải có (w *Watcher)? => Vì hàm này cần dùng field fileLocks nằm bên trong Watcher
-// - Dấu * trong w *Watcher nghĩa là làm việc trên bản gốc, không phải bản copy. Trong Go, struct bị copy mỗi khi truyền đi. Vì vậy:
-//  	=> w *Watcher (có *): hàm nhận bản gốc
-// 		=> w Watcher (không *): mỗi lần gọi, hàm nhận một bản photo của Watcher
-// 		=> Giống như bạn đưa người khác bản photo của một tờ giấy để họ sửa: họ sửa xong, tờ gốc của bạn vẫn y như cũ
-// 		=> Tóm lại: Method gắn vào struct thì cứ dùng *. Đó cũng là cách gần như mọi code Go vẫn viết, và nó chạy đúng như object trong JS mà chúng ta đã quen
+//   - Dấu * trong w *Watcher nghĩa là làm việc trên bản gốc, không phải bản copy. Trong Go, struct bị copy mỗi khi truyền đi. Vì vậy:
+//     => w *Watcher (có *): hàm nhận bản gốc
+//     => w Watcher (không *): mỗi lần gọi, hàm nhận một bản photo của Watcher
+//     => Giống như bạn đưa người khác bản photo của một tờ giấy để họ sửa: họ sửa xong, tờ gốc của bạn vẫn y như cũ
+//     => Tóm lại: Method gắn vào struct thì cứ dùng *. Đó cũng là cách gần như mọi code Go vẫn viết, và nó chạy đúng như object trong JS mà chúng ta đã quen
 func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	// + filepath.Clean: chuẩn hoá đường dẫn
 	// VD 1: filepath.Clean("./out/../out//users.json")  // "out/users.json"
@@ -357,9 +357,9 @@ func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	// - actual: chiếc khoá sẽ được dùng (cũ hoặc mới)
 	// - loaded: true nếu khoá đã có sẵn từ trước, false nếu vừa được cất vào
 	// - LoadOrStore gộp "kiểm tra + cất" thành một thao tác nguyên tử (atomic), không ai chen vào giữa được. Dù 100 goroutine cùng gọi, tất cả đều nhận đúng một chiếc khoá duy nhất
-    // - &sync.Mutex{}: tạo giá trị rồi lấy địa chỉ. sync.Mutex{} tạo một mutex mới (dạng struct literal như Config{...}). & ở phía trước nghĩa là lấy địa chỉ của nó, tức là tạo ra con trỏ *sync.Mutex
+	// - &sync.Mutex{}: tạo giá trị rồi lấy địa chỉ. sync.Mutex{} tạo một mutex mới (dạng struct literal như Config{...}). & ở phía trước nghĩa là lấy địa chỉ của nó, tức là tạo ra con trỏ *sync.Mutex
 	// - Tại sao phải cất con trỏ mà không cất mutex trực tiếp? Lại là quy tắc "mutex không được copy". Nếu cất giá trị, mỗi lần Load ra bạn nhận một bản copy của mutex. Mỗi goroutine sẽ khoá bản copy của riêng mình, tức là không khoá gì cả. Cất con trỏ thì mọi người cùng trỏ tới một mutex thật duy nhất
-	
+
 	// - &sync.Mutex{}
 
 	// Trong đó:
@@ -449,51 +449,122 @@ func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
 	return true
 }
 
-// extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng,
+// Hàm extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng,
 // khôi phục nguyên trạng resp.Body cho trình duyệt và giải nén gzip/deflate nếu có.
 func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
-	origBody := resp.Body
-	defer origBody.Close()
+	// ===== Hình dung trước: body là vòi nước, không phải xô nước =====
+	// - resp.Body giống vòi nước đang chảy: bạn hứng nước (đọc) thì nước chảy qua và hết, không hứng lại lần hai được
+	// - Ví dụ
 
+	// Vòi nước (resp.Body) ──► hứng hết vào xô	──► rawBytes
+	//                                               │
+	//                         ┌─────────────────────┴───────────┐
+	//                         ▼                                  ▼
+	//           Lắp vòi mới từ xô cho trình duyệt     Proxy dùng xô để so sánh
+	//           (resp.Body = NopCloser(...))
+
+	// ===== Tóm tắt luồng =====
+	// Hứng body (tối đa max+1 byte)
+	//   ├─ lỗi đọc        → gắn lại phần đã có, báo lỗi
+	//   ├─ quá lớn        → nối [đã hứng]+[còn lại] cho trình duyệt, báo lỗi (bỏ qua so sánh)
+	//   └─ vừa đủ         → gắn lại bản gốc cho trình duyệt
+	//                        → giải nén (gzip/deflate) → trả JSON cho proxy so sánh
+
+	// Đoạn 1: hứng nước, có giới hạn
+	// Lưu ý: KHÔNG dùng defer origBody.Close() ở đây, vì nhánh quá lớn (Đoạn 3) cần giữ origBody mở để trình duyệt đọc nốt phần còn lại
+	origBody := resp.Body
+
+	// - io.ReadAll: đọc hết luồng vào []byte
+	// - io.LimitReader(..., maxBytes+1): van chặn, chỉ cho chảy tối đa maxBytes+1 byte. Server trả file 2GB thì proxy cũng chỉ hứng chừng đó, không tràn RAM
+	// - Vì sao +1? Để phát hiện vượt giới hạn. Giả sử maxBytes = 10:
+	// 		- Đọc ra ≤ 10 byte → body vừa đủ, ổn
+	// 		- Đọc ra đúng 11 byte → chắc chắn body dài hơn 10 (nếu chỉ cho đọc 10 thì không phân biệt được "vừa đúng 10" với "còn nữa")
 	rawBytes, err := io.ReadAll(io.LimitReader(origBody, maxBytes+1))
+
+	// Đoạn 2: đọc lỗi giữa chừng
 	if err != nil {
+		origBody.Close()
+		// io.NopCloser(...): resp.Body bắt buộc phải có cả Read lẫn Close. Luồng từ bytes không cần đóng, nên io.NopCloser ("no-op closer") bọc thêm một hàm Close() không làm gì cho đủ bộ
+		// bytes.NewReader(rawBytes): biến []byte thành luồng có thể đọc (một cái vòi mới từ xô)
 		resp.Body = io.NopCloser(bytes.NewReader(rawBytes))
 		return nil, err
 	}
 
-	// Nếu vượt quá dung lượng cho phép: nối lại phần đã đọc + phần còn lại trả về cho trình duyệt
+	// Đoạn 3: Nếu vượt quá dung lượng cho phép: nối lại phần đã đọc + phần còn lại trả về cho trình duyệt
 	if int64(len(rawBytes)) > maxBytes {
+		// + Tình huống: proxy đã hứng maxBytes+1 byte rồi mới biết là quá lớn, nhưng phần còn lại vẫn nằm trong vòi gốc. Trình duyệt cần nhận trọn vẹn nên phải nối hai nguồn:
+		// => [phần đã hứng trong xô] + [phần còn chảy trong vòi gốc]  →  trình duyệt
+
+		// + Struct không tên: resp.Body cần thỏa Read + Close. MultiReader chỉ có Read, không có Close. Nên tác giả tạo nhanh một struct tại chỗ ghép 2 thứ:
 		resp.Body = struct {
-			io.Reader
-			io.Closer
+			io.Reader // phần Read lấy từ MultiReader
+			io.Closer // phần Close lấy từ origBody (đóng vòi gốc)
 		}{
+			// - io.MultiReader(a, b): nối nhiều luồng thành một luồng: đọc hết a rồi tự sang b
 			Reader: io.MultiReader(bytes.NewReader(rawBytes), origBody),
-			Closer: origBody,
+			Closer: origBody, // không đóng ở đây; trình duyệt/proxy sẽ đóng khi đọc xong
 		}
+
 		return nil, fmt.Errorf("kích thước body vượt quá giới hạn %d bytes", maxBytes)
 	}
 
-	// Khôi phục lại Body cho trình duyệt
+	// Đã hứng hết body vào rawBytes, đóng vòi gốc được rồi
+	origBody.Close()
+
+	// Đoạn 4: Lắp vòi mới từ xô cho trình duyệt. Lưu ý đây là bản nén nguyên gốc (rawBytes), vì trình duyệt tự biết giải nén theo header Content-Encoding
 	resp.Body = io.NopCloser(bytes.NewReader(rawBytes))
 
+	// Đoạn 5: Giải nén để proxy đọc được JSON thật
+	// Header Content-Encoding cho biết body có bị nén không. Nhớ HandleRequest đã ép server chỉ dùng gzip/deflate, nên chỉ cần xử lý 2 loại này. Không nén thì trả rawBytes luôn
 	encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
+
+	var reader io.Reader
+
 	switch encoding {
+	// + Ý nghĩa của đoạn bytes.NewReader(rawBytes): Nó biến []byte (dữ liệu nằm yên) thành một luồng có thể đọc dần (io.Reader).
+	// Nhiều hàm trong Go (gzip.NewReader, io.ReadAll, json.NewDecoder...) chỉ nhận luồng, không nhận thẳng []byte.
+	// + bytes.NewReader là cái "ống nối" để đưa dữ liệu có sẵn vào các hàm đó.
+
+	// ===== Ví dụ dễ hình dung: xô nước và vòi =====
+	// - rawBytes là xô nước đã đầy.
+	// - bytes.NewReader(rawBytes) là gắn một cái vòi vào xô. Nước chảy ra từ vòi, vòi nhớ "đã chảy tới đâu".
+	// - Gắn thêm vòi thứ hai vào cùng xô thì được vòi mới, chảy từ đầu, không ảnh hưởng vòi cũ.
+
 	case "gzip":
+		// - gzip.NewReader: Đọc ngay phần đầu (header) của dữ liệu để xác nhận đúng định dạng gzip. Nếu dữ liệu hỏng hoặc không phải gzip, nó báo lỗi ngay từ bước này
 		gr, err := gzip.NewReader(bytes.NewReader(rawBytes))
+
+		// fmt.Errorf("...: %w", err): tạo lỗi mới kèm lỗi gốc bên trong (%w = wrap). Giống new Error("...", { cause: err }) của JS
 		if err != nil {
 			return nil, fmt.Errorf("lỗi tạo gzip reader: %w", err)
 		}
+
 		defer gr.Close()
-		return io.ReadAll(io.LimitReader(gr, maxBytes))
 
+		reader = gr
 	case "deflate":
+		// - flate.NewReader: Thằng này thì lười hơn gzip.NewReader. Nó chỉ tạo reader, chưa đọc gì. Dữ liệu deflate thô cũng không có header để kiểm tra trước
 		fr := flate.NewReader(bytes.NewReader(rawBytes))
-		defer fr.Close()
-		return io.ReadAll(io.LimitReader(fr, maxBytes))
 
+		defer fr.Close()
+
+		reader = fr
 	default:
 		return rawBytes, nil
 	}
+
+	// - Dòng này làm gì: đọc toàn bộ nội dung đã giải nén từ reader, nhưng tối đa maxBytes byte, rồi trả kết quả ([]byte, error) ra khỏi hàm
+	// - Đọc từ trong ra ngoài, gồm 3 lớp:
+	// - reader  →  io.LimitReader(reader, maxBytes)  →  io.ReadAll(...)  →  return
+
+	// Lớp								Vai trò																Hình dung
+	// reader							Luồng tự giải nén khi đọc (tạo từ gzip.NewReader)					Vòi nước đã gắn máy lọc
+	// io.LimitReader(reader, maxBytes)	Bọc reader lại, chỉ cho chảy tối đa maxBytes byte rồi giả vờ hết	Van chặn ở đầu vòi
+	// io.ReadAll(...)					Hứng hết nước chảy ra vào một cái xô []byte							Xô hứng
+	// return							Trả thẳng xô và (nếu có) lỗi										Đưa xô cho người gọi
+
+	// io.ReadAll trả ([]byte, error), trùng đúng chữ ký của hàm extractResponseBody, nên viết return io.ReadAll(...) là xong, không cần tách ra
+	return io.ReadAll(io.LimitReader(reader, maxBytes))
 }
 
 // normalizePayload giải mã JSON với UseNumber (bảo toàn độ chính xác số nguyên lớn),
@@ -529,10 +600,10 @@ func normalizePayload(raw []byte, ignoreKeys map[string]bool) ([]byte, any) {
 func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 	// Chữ type ở đây là từ khoá. Viết v.(type) ngoài switch là lỗi compile. Trong đó val là biến mới, type hỏi "v là kiểu gì?". v.(type) chính là họ hàng của actual.(*sync.Mutex)
 	switch val := v.(type) {
-	
+
 	// v là object → val có kiểu map[string]any
 	case map[string]any:
-		// Ví dụ: 
+		// Ví dụ:
 		// val := map[string]any{
 		//     "name":      "An",
 		//     "timestamp": 111,
@@ -597,7 +668,7 @@ func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 			val[i] = stripIgnoredKeys(item, ignoreKeys)
 		}
 		return val
-	
+
 	// Chuỗi, số, bool, nil không có key con nên trả nguyên xi. Đây cũng là điều kiện dừng của đệ quy
 	default:
 		return v
@@ -882,7 +953,7 @@ func mergeRules(fileRules, inlineRules []Rule) []Rule {
 }
 
 // - Hàm này đảm bảo file chứng chỉ CA (ca.crt) tồn tại trên đĩa
-// - Proxy muốn đọc được nội dung HTTPS thì phải "đóng giả" server, và trình duyệt chỉ chấp nhận nếu bạn tin tưởng chứng chỉ của proxy. 
+// - Proxy muốn đọc được nội dung HTTPS thì phải "đóng giả" server, và trình duyệt chỉ chấp nhận nếu bạn tin tưởng chứng chỉ của proxy.
 // - File ca.crt chính là chứng chỉ đó, bạn import vào trình duyệt/hệ điều hành một lần. Nếu không, mọi trang HTTPS sẽ báo lỗi chứng chỉ
 // - Hàm này chỉ ghi nó ra file để bạn lấy đi import
 func ensureCACert(caFile string) error {
@@ -918,7 +989,7 @@ func ensureCACert(caFile string) error {
 // - Gõ go run . -h là Go tự in danh sách toàn bộ cờ kèm mô tả và giá trị mặc định, bạn không phải viết phần help
 
 func parseFlags() Config {
-	// - Các hàm flag.String(...) trả về *string (con trỏ), không phải string. Lý do: lúc gọi flag.String, chương trình chưa đọc dòng lệnh. 
+	// - Các hàm flag.String(...) trả về *string (con trỏ), không phải string. Lý do: lúc gọi flag.String, chương trình chưa đọc dòng lệnh.
 	// - Nó chỉ "đăng ký" cờ và trả về một ô nhớ trống kèm giá trị mặc định. Mãi tới dòng flag.Parse() mới điền giá trị thật vào ô đó.
 	// - Giống như bạn đưa người ta tờ giấy ghi số ngăn tủ (con trỏ) trước, đến khi có dữ liệu thật mới bỏ vào ngăn đó. Ai cầm tờ giấy mở ra đều thấy giá trị mới nhất.
 	// - Vì vậy dấu * ở các dòng cuối là mở ngăn tủ lấy giá trị (dereference).
@@ -940,7 +1011,7 @@ func parseFlags() Config {
 	}
 
 	// Xử lý ignoreKeys:
-	// - Split("timestamp,requestId", ",") tách thành ["timestamp", "requestId"] (giống .split(",") của JS). 
+	// - Split("timestamp,requestId", ",") tách thành ["timestamp", "requestId"] (giống .split(",") của JS).
 	// - Cần if vì chuỗi rỗng mà Split sẽ trả [""] (một phần tử rỗng) thay vì mảng rỗng
 	var ignoreKeys []string
 	if strings.TrimSpace(*ignore) != "" {
@@ -948,14 +1019,14 @@ func parseFlags() Config {
 	}
 
 	return Config{
-		Addr:          *addr,
-		RulesPath:     *rulesPath,
-		InlineRules:   *watch,
-		OutputDir:     *outDir,
-		CAFile:        *caFile,
-		IgnoreKeys:    ignoreKeys,
-		MaxBodyBytes:  (*maxBodyMB) * 1024 * 1024,
-		ToastCooldown: *cooldown,
+		Addr:              *addr,
+		RulesPath:         *rulesPath,
+		InlineRules:       *watch,
+		OutputDir:         *outDir,
+		CAFile:            *caFile,
+		IgnoreKeys:        ignoreKeys,
+		MaxBodyBytes:      (*maxBodyMB) * 1024 * 1024,
+		ToastCooldown:     *cooldown,
 		StripCacheHeaders: *stripCacheHeaders,
 	}
 }
