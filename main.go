@@ -495,14 +495,15 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 		// + Tình huống: proxy đã hứng maxBytes+1 byte rồi mới biết là quá lớn, nhưng phần còn lại vẫn nằm trong vòi gốc. Trình duyệt cần nhận trọn vẹn nên phải nối hai nguồn:
 		// => [phần đã hứng trong xô] + [phần còn chảy trong vòi gốc]  →  trình duyệt
 
-		// + Struct không tên: resp.Body cần thỏa Read + Close. MultiReader chỉ có Read, không có Close. Nên tác giả tạo nhanh một struct tại chỗ ghép 2 thứ:
-		resp.Body = struct {
-			io.Reader // phần Read lấy từ MultiReader
-			io.Closer // phần Close lấy từ origBody (đóng vòi gốc)
-		}{
+		// + Đây là 1 Struct không tên có 2 field, và đang được điền giá trị luôn:
+		// resp.Body có kiểu io.ReadCloser cần thỏa Read + Close. MultiReader chỉ có Read, không có Close. Nên chúng ta tạo nhanh một struct tại chỗ ghép 2 thứ:
+		resp.Body = struct { // ← Nửa 1: Định nghĩa "khuôn" (struct không tên)
+			io.Reader // Phần Read lấy từ MultiReader -> khả năng đọc lấy từ luồng nối [phần đã hứng] + [phần còn lại]
+			io.Closer // Phần Close lấy từ origBody (đóng vòi gốc)
+		}{ // ← Nửa 2: Tạo một cái từ khuôn đó và điền giá trị. Tên field khi nhúng chính là tên kiểu, vì vậy mới viết được Reader: và Closer: ở nửa 2.
 			// - io.MultiReader(a, b): nối nhiều luồng thành một luồng: đọc hết a rồi tự sang b
 			Reader: io.MultiReader(bytes.NewReader(rawBytes), origBody),
-			Closer: origBody, // không đóng ở đây; trình duyệt/proxy sẽ đóng khi đọc xong
+			Closer: origBody, // Close() của struct này sẽ đóng origBody; bên đọc resp.Body (goproxy/trình duyệt) gọi khi đọc xong
 		}
 
 		return nil, fmt.Errorf("kích thước body vượt quá giới hạn %d bytes", maxBytes)
@@ -515,11 +516,12 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	resp.Body = io.NopCloser(bytes.NewReader(rawBytes))
 
 	// Đoạn 5: Giải nén để proxy đọc được JSON thật
-	// Header Content-Encoding cho biết body có bị nén không. Nhớ HandleRequest đã ép server chỉ dùng gzip/deflate, nên chỉ cần xử lý 2 loại này. Không nén thì trả rawBytes luôn
+	// Header Content-Encoding: Lấy loại nén của body từ header, rồi chuẩn hoá thành chữ thường, không thừa khoảng trắng
 	encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 
 	var reader io.Reader
 
+	// Nhớ HandleRequest đã ép server chỉ dùng gzip/deflate, nên chỉ cần xử lý 2 loại này. Không nén thì trả rawBytes luôn
 	switch encoding {
 	// + Ý nghĩa của đoạn bytes.NewReader(rawBytes): Nó biến []byte (dữ liệu nằm yên) thành một luồng có thể đọc dần (io.Reader).
 	// Nhiều hàm trong Go (gzip.NewReader, io.ReadAll, json.NewDecoder...) chỉ nhận luồng, không nhận thẳng []byte.
