@@ -677,16 +677,27 @@ func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 	}
 }
 
-// summarizeJSONDiff tìm nhanh các đường dẫn JSON bị thay đổi để hiển thị lên Toast ngắn gọn.
+// + Hàm summarizeJSONDiff nhận JSON cũ và JSON mới (đã parse), trả về một câu tóm tắt ngắn cho biết chỗ nào khác nhau, dùng để hiện trong log và toast
+// + Hai tham số cùng kiểu viết gộp: oldVal, newVal any. Khi nhiều tham số liền nhau cùng kiểu, Go cho viết kiểu một lần ở cuối. Tương đương (oldVal any, newVal any)
 func summarizeJSONDiff(oldVal, newVal any) string {
+	// normalizePayload trả nil cho giá trị khi body không phải JSON (HTML, plain text...). Lúc đó không có cấu trúc để so từng key, nên chỉ báo chung chung
 	if oldVal == nil || newVal == nil {
 		return "Nội dung phản hồi thay đổi"
 	}
+
 	var diffs []string
+
+	// - diffs là slice nil rỗng, và collectDiffPaths cần append thêm vào nó. Nhớ lại hàm matchRules: append có thể trả về slice mới, nên phải gán lại. Nhưng hàm con không có cách gán lại biến của hàm cha, trừ khi nhận con trỏ tới biến đó
+	// - &diffs địa chỉ của biến diffs (kiểu *[]string)
+	// - Bên trong hàm con sẽ ghi *out = append(*out, path): "mở ngăn tủ lấy slice, append, rồi cất lại vào đúng ngăn đó". Nhờ vậy hàm cha thấy diffs đã được thêm phần tử
+	// - "$": điểm bắt đầu của đường dẫn, theo quy ước JSONPath ($ là gốc). Các tầng sâu hơn sẽ nối thêm: $.user.name, $.items[2].
+	// - 3: tối đa ghi 3 khác biệt, để toast không dài lê thê.
 	collectDiffPaths("$", oldVal, newVal, &diffs, 3)
+
 	if len(diffs) == 0 {
 		return "Thay đổi cấu trúc dữ liệu"
 	}
+
 	return "Thay đổi tại: " + strings.Join(diffs, ", ")
 }
 
