@@ -991,7 +991,6 @@ func ensureCACert(caFile string) error {
 
 // - Hàm này đọc các tham số người dùng gõ trên dòng lệnh (-addr, -watch...), rồi gom chúng vào một struct Config để trả về
 // Ví dụ: go run . -addr :9000 -ignore-keys "timestamp,requestId" -toast-cooldown 10s
-
 // - Mỗi hàm flag.Xxx nhận 3 thứ: tên cờ, giá trị mặc định, mô tả. Tên hàm quyết định kiểu dữ liệu:
 // Hàm				Kiểu			Ví dụ gõ trên CLI
 // flag.String		string			-addr :9000
@@ -999,13 +998,10 @@ func ensureCACert(caFile string) error {
 // flag.Bool		bool			-strip-cache=false
 // flag.Duration	time.Duration	-toast-cooldown 10s
 
-// - Gõ go run . -h là Go tự in danh sách toàn bộ cờ kèm mô tả và giá trị mặc định, bạn không phải viết phần help
-
 func parseFlags() Config {
 	// - Các hàm flag.String(...) trả về *string (con trỏ), không phải string. Lý do: lúc gọi flag.String, chương trình chưa đọc dòng lệnh.
 	// - Nó chỉ "đăng ký" cờ và trả về một ô nhớ trống kèm giá trị mặc định. Mãi tới dòng flag.Parse() mới điền giá trị thật vào ô đó.
 	// - Giống như bạn đưa người ta tờ giấy ghi số ngăn tủ (con trỏ) trước, đến khi có dữ liệu thật mới bỏ vào ngăn đó. Ai cầm tờ giấy mở ra đều thấy giá trị mới nhất.
-	// - Vì vậy dấu * ở các dòng cuối là mở ngăn tủ lấy giá trị (dereference).
 	addr := flag.String("addr", "127.0.0.1:8888", "Địa chỉ và cổng lắng nghe của Proxy")
 	//                   ^tên cờ ^giá trị mặc định ^mô tả (hiện khi gõ -h)
 	rulesPath := flag.String("rules", "rules.json", "Đường dẫn tới file cấu hình rules JSON")
@@ -1023,9 +1019,6 @@ func parseFlags() Config {
 		log.Fatal("-max-body-mb phải lớn hơn 0")
 	}
 
-	// Xử lý ignoreKeys:
-	// - Split("timestamp,requestId", ",") tách thành ["timestamp", "requestId"] (giống .split(",") của JS).
-	// - Cần if vì chuỗi rỗng mà Split sẽ trả [""] (một phần tử rỗng) thay vì mảng rỗng
 	var ignoreKeys []string
 	if strings.TrimSpace(*ignore) != "" {
 		ignoreKeys = strings.Split(*ignore, ",")
