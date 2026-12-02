@@ -925,30 +925,79 @@ func parseRulesJSON(raw []byte, cfg Config) ([]Rule, error) {
 	return rules, nil
 }
 
-// parseInlineRules cho phép truyền nhanh rule từ CLI:
+// Hàm parseInlineRules có nhiệm vụ chuyển chuỗi rule truyền nhanh từ CLI (cờ -watch, phân tách bằng dấu ,) thành danh sách []Rule chuẩn hoá
 // Ví dụ: -watch "auction-section-list=./output/auction.json,/api/v1/users"
+// - inline: chuỗi user nhập ở CLI, ví dụ "/api/a=./out/a.json, /api/b"
+// - cfg: cấu hình chung, hàm chỉ dùng 2 trường:
+//   - cfg.IgnoreKeys: các key JSON cần bỏ qua khi so sánh
+//   - cfg.OutputDir: thư mục đầu ra mặc định khi user không chỉ định đường dẫn file
+//
+// => Trả về: []Rule (hoặc nil nếu chuỗi rỗng)
 func parseInlineRules(inline string, cfg Config) []Rule {
+	// Bước 1: Kiểm tra đầu vào rỗng
 	if strings.TrimSpace(inline) == "" {
 		return nil
 	}
+
+	// Bước 2: Tách chuỗi theo dấu phẩy
 	var rules []Rule
+	// - Tách thành từng rule nhỏ
 	entries := strings.Split(inline, ",")
 	for _, entry := range entries {
+		// - Dọn khoảng trắng hai đầu và bỏ qua các mục rỗng (ví dụ user gõ thừa dấu phẩy: "/a,,/b,")
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue
 		}
+		// - Tách pattern và target bằng dấu =
+		// - Vì sao dùng SplitN(..., 2) thay vì Split? Để nếu target có chứa dấu = (vd "/api=./out/a=1.json") thì không bị cắt vỡ thành 3 phần. (Lưu ý phụ: ngược lại, nếu pattern có query string chứa = mà không ghi =target, vd "/users?page=1", nó vẫn bị cắt nhầm thành pattern="/users?page" và target="1".)
 		var pattern, target string
+		// strings.SplitN(entry, "=", 2): Để cắt tại dấu = đầu tiên thành tối đa 2 phần:
 		if parts := strings.SplitN(entry, "=", 2); len(parts) == 2 {
+			// - Chuỗi khớp URL
 			pattern = strings.TrimSpace(parts[0])
+			// - Đường dẫn file lưu kết quả
 			target = strings.TrimSpace(parts[1])
 		} else {
+			// - Toàn bộ entry là pattern
+			// - target giữ giá trị mặc định ""
 			pattern = entry
 		}
+		// Lọc hợp lệ và tạo Rule
 		if pattern != "" {
+			// methods = nil: rule truyền từ CLI không lọc HTTP method (chấp nhận mọi method).
+			// ignoreKeys = cfg.IgnoreKeys, defaultOutDir = cfg.OutputDir: kế thừa từ config chung.
 			rules = append(rules, buildRule(pattern, target, nil, cfg.IgnoreKeys, cfg.OutputDir))
 		}
 	}
+
+	// Ví dụ chạy từng bước:
+	// Giả sử cfg = Config{OutputDir: "./output", IgnoreKeys: []string{"timestamp"}}
+	// parseInlineRules(" auction-list = ./custom/auction.json , /api/v1/users , , =./orphan.json ", cfg)
+	//
+	// Sau strings.Split(inline, ",") có 4 entry:
+	//
+	// #  entry (sau TrimSpace)                     SplitN("=", 2)                                          Kết quả
+	// 1  "auction-list = ./custom/auction.json"    pattern="auction-list", target="./custom/auction.json"  Thêm Rule (OutputPath: "custom/auction.json")
+	// 2  "/api/v1/users"                           pattern="/api/v1/users", target=""                      Thêm Rule (tự sinh OutputPath: "output/api_v1_users.json")
+	// 3  ""                                        (rỗng -> continue)                                      Bỏ qua
+	// 4  "=./orphan.json"                          pattern="", target="./orphan.json"                      Bỏ qua (pattern rỗng)
+	//
+	// + Kết quả trả về ([]Rule gồm 2 phần tử):
+	// []Rule{
+	//     {
+	//         Pattern:    "auction-list",
+	//         OutputPath: "custom/auction.json",
+	//         Methods:    {},
+	//         IgnoreKeys: {"timestamp": true},
+	//     },
+	//     {
+	//         Pattern:    "/api/v1/users",
+	//         OutputPath: "output/api_v1_users.json",
+	//         Methods:    {},
+	//         IgnoreKeys: {"timestamp": true},
+	//     },
+	// }
 	return rules
 }
 
