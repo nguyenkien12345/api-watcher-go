@@ -575,28 +575,47 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(reader, maxBytes))
 }
 
-// normalizePayload giải mã JSON với UseNumber (bảo toàn độ chính xác số nguyên lớn),
-// loại bỏ các trường động trong ignoreKeys, và sắp xếp lại toàn bộ key theo thứ tự alphabet.
+// Hàm normalizePayload nhận body thô ([]byte) và trả về 2 thứ:
+// - Bản chuẩn hoá ([]byte): JSON đã bỏ key động, sắp xếp key theo alphabet, thụt lề đẹp. Dùng để so sánh và ghi ra file
+// - Bản đã parse (any): cây dữ liệu để summarizeJSONDiff tìm chỗ khác
+// => Mục đích: hai response cùng nội dung nhưng khác thứ tự key, khác khoảng trắng, hay khác timestamp thì sau khi chuẩn hoá phải giống hệt từng byte, nếu không lần nào cũng báo diff giả
 func normalizePayload(raw []byte, ignoreKeys map[string]bool) ([]byte, any) {
+	// ① Body rỗng thì thoát sớm
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return trimmed, nil
 	}
 
+	// ② Parse bằng Decoder và UseNumber
+	// - bytes.NewReader(trimmed): Biến []byte thành luồng đọc (io.Reader) vì json.NewDecoder chỉ nhận luồng, không nhận thẳng []byte
+	// - json.NewDecoder(...): Tạo một Decoder: đối tượng đọc JSON từ luồng và đổi thành dữ liệu Go. Nó giữ trạng thái đọc bên trong, nên có thể gắn thêm tuỳ chọn trước khi đọc
+	// - json.Unmarshal cũng parse được, nhưng dùng Decoder mới có UseNumber()
+	// - UseNumber quan trọng: mặc định Go đổi mọi số JSON thành float64, mà float64 làm mất độ chính xác với số nguyên lớn (ví dụ ID 12345678901234567890 bị làm tròn). JS cũng dính lỗi này với JSON.parse
+	// - Với UseNumber, số được giữ nguyên dạng chuỗi (json.Number), nên không sai một chữ số
+	// - &data: truyền địa chỉ để Decode điền kết quả vào. data kiểu any, nên JSON thành map[string]any, []any
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	decoder.UseNumber()
 
 	var data any
+	// ③ Không phải JSON thì trả nguyên văn
+	// - decoder.Decode(&data): Lúc này mới thực sự đọc và parse
 	if err := decoder.Decode(&data); err != nil {
-		// Nếu không phải JSON hợp lệ (ví dụ plain text / HTML), trả về dữ liệu đã trim
+		// - HTML hay plain text thì parse lỗi, hàm trả lại bản đã trim và nil cho phần cây.
+		// - Lỗi không được trả lên: không phải JSON là tình huống bình thường, không phải sự cố. Nhờ vậy so sánh vẫn chạy được ở mức văn bản
 		return trimmed, nil
 	}
 
+	// ④ Bỏ key động
 	if len(ignoreKeys) > 0 {
 		data = stripIgnoredKeys(data, ignoreKeys)
 	}
 
+	// ⑤ Format lại, và đây là chỗ "sắp xếp key" xảy ra
+	// - MarshalIndent giống JSON.stringify(data, null, 2). Điểm hay: khi xuất map, Go tự sắp xếp key theo alphabet, nên thứ tự key trong response không còn ảnh hưởng.
+	// (Vì vậy không có đoạn code sort nào trong hàm, dù comment ở đầu file nói vậy.)
 	formatted, err := json.MarshalIndent(data, "", "  ")
+
+	// ⑥ Trả 2 giá trị, kể cả khi format lỗi
 	if err != nil {
 		return trimmed, data
 	}
