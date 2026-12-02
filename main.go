@@ -957,19 +957,37 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 // - Biến này nằm ngoài mọi hàm, nên chỉ được biên dịch một lần khi chương trình khởi động, rồi mọi lần gọi buildRule dùng lại. Biên dịch regex khá tốn, đặt trong hàm là phí vì mỗi lần gọi lại biên dịch lại. Tương tự việc bạn khai báo const re = /.../ ở đầu file JS thay vì trong hàm.
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
+// + Hàm buildRule nhận dữ liệu thô của một rule (do user viết trong rules.json hoặc cờ -watch) và chuẩn hoá thành struct Rule sạch sẽ, đầy đủ để chương trình dùng. Đây chính là hàm chuyển từ RuleConfigJSON sang Rule
+// + Các tham số liền nhau cùng kiểu được gộp pattern, outputPath đều string; methods, ignoreKeys đều []string
+// + Trả về Rule (giá trị, không phải con trỏ), vì struct này nhỏ và chỉ chứa dữ liệu, không có khoá nên copy thoải mái
 func buildRule(pattern, outputPath string, methods, ignoreKeys []string, defaultOutDir string) Rule {
+	// - Đoạn 1: xác định file đầu ra. User có chỉ định đường dẫn thì dùng luôn. Không chỉ định thì tự đặt tên từ pattern, qua 4 bước:
+	// Bước		Code															Ví dụ với /api/users?page=1
+	// 1		ReplaceAllString(pattern, "_") (regex bài unsafeFileChars)		_api_users_page_1
+	// 2		Trim(..., "_") cắt dấu _ hai đầu								api_users_page_1
+	// 3		Rỗng thì đặt tên dự phòng										(không cần)
+	// 4		Chưa có đuôi thì thêm .json										api_users_page_1.json
+
 	target := strings.TrimSpace(outputPath)
 	if target == "" {
 		safeName := strings.Trim(unsafeFileChars.ReplaceAllString(pattern, "_"), "_")
+
+		// Bước 3 dùng khi nào? Pattern toàn ký tự lạ như "///" thì sau bước 2 thành chuỗi rỗng, nên cần tên dự phòng để khỏi tạo file không tên
 		if safeName == "" {
 			safeName = "api_response"
 		}
+
+		// Bước 4: filepath.Ext("api.v2") trả ".v2" (khác rỗng), nên pattern có dấu chấm sẽ không được thêm .json. Chấp nhận được, hiếm gặp
 		if filepath.Ext(safeName) == "" {
 			safeName += ".json"
 		}
+
+		// Cuối cùng filepath.Join ghép với thư mục mặc định: output/api_users_page_1.json. Join tự xử lý dấu / thừa
 		target = filepath.Join(defaultOutDir, safeName)
 	}
 
+	// - Đoạn 2: chuẩn hoá danh sách method thành "Set"
+	// - Tạo map[string]bool làm Set
 	methodMap := make(map[string]bool, len(methods))
 	for _, m := range methods {
 		if m = strings.ToUpper(strings.TrimSpace(m)); m != "" {
@@ -977,6 +995,8 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 		}
 	}
 
+	// - Đoạn 3: chuẩn hoá ignoreKeys, giống hệt nhưng chữ thường
+	// - Tạo map[string]bool làm Set
 	ignoreMap := make(map[string]bool, len(ignoreKeys))
 	for _, k := range ignoreKeys {
 		if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
@@ -984,9 +1004,34 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 		}
 	}
 
+	// Rule A: user viết sơ sài, cẩu thả
+	// buildRule(
+	// 		"/api/users?page=1", 			// pattern
+	// 		"",								// outputPath
+	//		[]string{"get", " post "},		// methods: viết thường, thừa khoảng trắng
+	//  	[]string{"TimeStamp", ""},      // ignoreKeys: có chữ hoa, có phần tử rỗng
+	//  	"./output",						// defaultOutDir
+	// )
+
+	// Chạy từng bước:
+
+	// Phần			Đầu vào					Qua xử lý												Kết quả
+	// Tên file		/api/users?page=1		thay ký tự lạ bằng _ → cắt _ hai đầu → thêm .json		api_users_page_1.json
+	// Đường dẫn							ghép với ./output → Clean								output/api_users_page_1.json
+	// Methods		"get", " post "			trim + chữ hoa											{"GET": true, "POST": true}
+	// IgnoreKeys	"TimeStamp", ""			trim + chữ thường, bỏ phần tử rỗng						{"timestamp": true}
+
+	// + Rule thu được:
+	// Rule{
+	//     Pattern:    "/api/users?page=1",
+	//     OutputPath: "output/api_users_page_1.json",
+	//     Methods:    {"GET": true, "POST": true},
+	//     IgnoreKeys: {"timestamp": true},
+	// }
+
 	return Rule{
 		Pattern:    pattern,
-		OutputPath: filepath.Clean(target),
+		OutputPath: filepath.Clean(target), // filepath.Clean chuẩn hoá đường dẫn (./out//a.json → out/a.json), để getFileLock dùng đúng key
 		Methods:    methodMap,
 		IgnoreKeys: ignoreMap,
 	}
