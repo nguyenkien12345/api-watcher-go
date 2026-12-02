@@ -386,14 +386,24 @@ func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	return actual.(*sync.Mutex)
 }
 
-// notifyAsync gửi Toast Notification bất đồng bộ kèm cơ chế Cooldown chống spam.
+// Hàm notifyAsync gửi Toast Notification bất đồng bộ kèm cơ chế Cooldown chống spam.
 func (w *Watcher) notifyAsync(key, title, message string) {
+	// - Vì sao cần toastMu: lastToasted là map thường, nhiều request (goroutine) cùng đọc/ghi một lúc là crash (concurrent map writes)
 	w.toastMu.Lock()
+
+	// - exists phân biệt "chưa từng bắn thông báo cho key này" với "đã bắn lúc nào đó". Chưa từng thì last là thời gian rỗng, nếu bỏ exists thì phép so sánh thời gian bên dưới sẽ cho kết quả không có ý nghĩa
 	last, exists := w.lastToasted[key]
+
+	// Hai chỗ Unlock() thủ công, không dùng defer. Lý do cố tình không dùng defer: nếu dùng defer Unlock(), khoá sẽ bị giữ đến hết hàm, tức là cả lúc go func() bên dưới chạy.
+	// Viết thủ công để khoá chỉ giữ trong đoạn ngắn cần thiết (đọc và ghi map). Đổi lại, bạn phải nhớ nhả ở mọi nhánh thoát
+
+	// - time.Since(last) là "từ last đến giờ đã trôi qua bao lâu" (kiểu time.Duration), so sánh thẳng với cooldown
 	if exists && time.Since(last) < w.cfg.ToastCooldown {
-		w.toastMu.Unlock()
+		w.toastMu.Unlock() // thoát sớm: nhả khoá trước khi return
 		return
 	}
+
+	// - Cập nhật thời gian ngay lúc quyết định bắn, trước khi thật sự hiện toast. Nhờ vậy nếu 5 request cùng tới một lúc, chỉ request đầu tiên qua được cửa, 4 request sau thấy last vừa mới ghi nên bị chặn
 	w.lastToasted[key] = time.Now()
 	w.toastMu.Unlock()
 
