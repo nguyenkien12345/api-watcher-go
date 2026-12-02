@@ -328,10 +328,7 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	return nil
 }
 
-// Hàm này nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
-// Hàm này là người giữ kho có nhiệm vụ như sau:
-// - 1) File đã có khoá thì trả lại đúng chiếc khoá cũ.
-// - 2) File chưa có khoá thì tạo khoá mới, cất vào kho, rồi trả về.
+// Hàm getFileLock nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
 
 // - Phần (w *Watcher) đứng trước tên hàm gọi là receiver: nó gắn hàm này vào kiểu Watcher
 // - w đóng vai trò this. Go không có từ khoá this, bạn tự đặt tên. Quy ước là dùng 1–2 chữ cái đầu của tên kiểu (w cho Watcher, c cho Config)
@@ -344,7 +341,6 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 //     => w *Watcher (có *): hàm nhận bản gốc
 //     => w Watcher (không *): mỗi lần gọi, hàm nhận một bản photo của Watcher
 //     => Giống như bạn đưa người khác bản photo của một tờ giấy để họ sửa: họ sửa xong, tờ gốc của bạn vẫn y như cũ
-//     => Tóm lại: Method gắn vào struct thì cứ dùng *. Đó cũng là cách gần như mọi code Go vẫn viết, và nó chạy đúng như object trong JS mà chúng ta đã quen
 func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	// + filepath.Clean: chuẩn hoá đường dẫn
 	// VD 1: filepath.Clean("./out/../out//users.json")  // "out/users.json"
