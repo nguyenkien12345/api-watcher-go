@@ -993,12 +993,10 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
 // + Hàm buildRule nhận dữ liệu thô của một rule (do user viết trong rules.json hoặc cờ -watch) và chuẩn hoá thành struct Rule sạch sẽ, đầy đủ để chương trình dùng. Đây chính là hàm chuyển từ RuleConfigJSON sang Rule
-// + Các tham số liền nhau cùng kiểu được gộp pattern, outputPath đều string; methods, ignoreKeys đều []string
-// + Trả về Rule (giá trị, không phải con trỏ), vì struct này nhỏ và chỉ chứa dữ liệu, không có khoá nên copy thoải mái
 func buildRule(pattern, outputPath string, methods, ignoreKeys []string, defaultOutDir string) Rule {
 	// - Đoạn 1: xác định file đầu ra. User có chỉ định đường dẫn thì dùng luôn. Không chỉ định thì tự đặt tên từ pattern, qua 4 bước:
 	// Bước		Code															Ví dụ với /api/users?page=1
-	// 1		ReplaceAllString(pattern, "_") (regex bài unsafeFileChars)		_api_users_page_1
+	// 1		ReplaceAllString(pattern, "_")									_api_users_page_1
 	// 2		Trim(..., "_") cắt dấu _ hai đầu								api_users_page_1
 	// 3		Rỗng thì đặt tên dự phòng										(không cần)
 	// 4		Chưa có đuôi thì thêm .json										api_users_page_1.json
@@ -1007,12 +1005,12 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 	if target == "" {
 		safeName := strings.Trim(unsafeFileChars.ReplaceAllString(pattern, "_"), "_")
 
-		// Bước 3 dùng khi nào? Pattern toàn ký tự lạ như "///" thì sau bước 2 thành chuỗi rỗng, nên cần tên dự phòng để khỏi tạo file không tên
+		// Bước 3: dùng khi nào? Pattern toàn ký tự lạ như "///" thì sau bước 2 thành chuỗi rỗng, nên cần tên dự phòng để khỏi tạo file không tên
 		if safeName == "" {
 			safeName = "api_response"
 		}
 
-		// Bước 4: filepath.Ext("api.v2") trả ".v2" (khác rỗng), nên pattern có dấu chấm sẽ không được thêm .json. Chấp nhận được, hiếm gặp
+		// Bước 4: filepath.Ext("api.v2") trả ".v2" (khác rỗng), nên pattern có dấu chấm sẽ không được thêm .json
 		if filepath.Ext(safeName) == "" {
 			safeName += ".json"
 		}
@@ -1021,8 +1019,9 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 		target = filepath.Join(defaultOutDir, safeName)
 	}
 
-	// - Đoạn 2: chuẩn hoá danh sách method thành "Set"
-	// - Tạo map[string]bool làm Set
+	// make(map[string]bool, len(...)): Tạo map[string]bool làm Set
+
+	// - Đoạn 2: Chuẩn hoá danh sách method
 	methodMap := make(map[string]bool, len(methods))
 	for _, m := range methods {
 		if m = strings.ToUpper(strings.TrimSpace(m)); m != "" {
@@ -1030,8 +1029,7 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 		}
 	}
 
-	// - Đoạn 3: chuẩn hoá ignoreKeys, giống hệt nhưng chữ thường
-	// - Tạo map[string]bool làm Set
+	// - Đoạn 3: Chuẩn hoá ignoreKeys
 	ignoreMap := make(map[string]bool, len(ignoreKeys))
 	for _, k := range ignoreKeys {
 		if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
@@ -1039,7 +1037,7 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 		}
 	}
 
-	// Rule A: user viết sơ sài, cẩu thả
+	// VD: user viết sơ sài, cẩu thả
 	// buildRule(
 	// 		"/api/users?page=1", 			// pattern
 	// 		"",								// outputPath
@@ -1047,8 +1045,6 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 	//  	[]string{"TimeStamp", ""},      // ignoreKeys: có chữ hoa, có phần tử rỗng
 	//  	"./output",						// defaultOutDir
 	// )
-
-	// Chạy từng bước:
 
 	// Phần			Đầu vào					Qua xử lý												Kết quả
 	// Tên file		/api/users?page=1		thay ký tự lạ bằng _ → cắt _ hai đầu → thêm .json		api_users_page_1.json
@@ -1066,7 +1062,7 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 
 	return Rule{
 		Pattern:    pattern,
-		OutputPath: filepath.Clean(target), // filepath.Clean chuẩn hoá đường dẫn (./out//a.json → out/a.json), để getFileLock dùng đúng key
+		OutputPath: filepath.Clean(target),
 		Methods:    methodMap,
 		IgnoreKeys: ignoreMap,
 	}
