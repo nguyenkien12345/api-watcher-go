@@ -796,15 +796,14 @@ func lenSlice(v any) int {
 // Các hàm quản lý File I/O & Parse Cấu hình động
 // ============================================================================
 
-// + Hàm writeFileAtomic ghi content ra file targetPath theo kiểu "được ăn cả, ngã về không": file đích hoặc là có đầy đủ nội dung mới, hoặc giữ nguyên nội dung cũ. Không bao giờ ở trạng thái ghi dở
-// + Vì sao không dùng os.WriteFile cho đơn giản?
-// - os.WriteFile ghi thẳng vào file đích. Nếu đang ghi mà máy mất điện, chương trình crash, hoặc ổ đĩa đầy, bạn được một file cụt (hỏng)
-// - Hàm writeFileAtomic ghi ra file tạm trước, xong xuôi mới đổi tên thành file đích. Đổi tên (rename) trên cùng ổ đĩa là thao tác "một nhát", không có trạng thái nửa vời
+// + Hàm writeFileAtomic ghi content ra file targetPath theo kiểu: file đích hoặc là có đầy đủ nội dung mới, hoặc giữ nguyên nội dung cũ. Không bao giờ ở trạng thái ghi dở
+// - Hàm writeFileAtomic ghi ra file tạm trước, xong xuôi mới đổi tên thành file đích. Đổi tên (rename) trên cùng ổ đĩa là thao tác nguyên tử (atomic) diễn ra tức thì trong một bước, không bị cắt ngang giữa chừng nên không có trạng thái file hỏng
 func writeFileAtomic(targetPath string, content []byte) error {
 	// Luồng tóm tắt: tạo thư mục → tạo file tạm → [hẹn: lỗi thì xoá file tạm] → ghi → Sync → đóng → chmod → rename → tmpPath="" (huỷ lệnh dọn)
 
 	// ① Đảm bảo thư mục tồn tại
-	dir := filepath.Dir(targetPath) // "out/users.json" → "out"
+	// VD: "out/users.json" → "out"
+	dir := filepath.Dir(targetPath)
 	// - MkdirAll giống mkdir -p (tạo cả thư mục cha nếu như thư mục cha chưa tồn tại, đã có thì thôi)
 	// - 0755 là quyền truy cập kiểu Unix
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -813,7 +812,7 @@ func writeFileAtomic(targetPath string, content []byte) error {
 
 	// ② Tạo file tạm cùng thư mục với file đích
 	// - CreateTemp tạo file với tên ngẫu nhiên, dấu * được thay bằng chuỗi ngẫu nhiên (ví dụ .tmp-839201).
-	// - Phải cùng thư mục dir vì rename chỉ "một nhát" khi cùng ổ đĩa; khác ổ đĩa thì nó thất bại hoặc phải copy
+	// - Phải cùng thư mục dir vì rename chỉ nguyên tử (atomic) diễn ra tức thì trong một bước, không bị cắt ngang giữa chừng khi cùng ổ đĩa; khác ổ đĩa thì nó thất bại hoặc phải copy
 	tmpFile, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return err
@@ -847,20 +846,21 @@ func writeFileAtomic(targetPath string, content []byte) error {
 	if err := tmpFile.Close(); err != nil {
 		return err
 	}
+
 	// ⑤ Đặt quyền file
 	// - CreateTemp phía trên mặc định tạo file với quyền 0600 (chỉ chủ sở hữu đọc/ghi, vì lý do bảo mật).
 	// - Ở đây muốn file thành phẩm 0644 (người khác đọc được) nên đổi lại trước khi đổi tên
 	if err := os.Chmod(tmpPath, 0644); err != nil {
 		return err
 	}
-	// ⑥ os.Rename
-	// Đổi tên file tạm thành file đích, ghi đè file đích nếu có. Trên cùng ổ đĩa, thao tác này là nguyên tử: người khác mở file đích chỉ thấy bản cũ hoặc bản mới hoàn chỉnh
+
+	// ⑥ Đổi tên file tạm thành file đích, ghi đè file đích nếu có
 	if err := os.Rename(tmpPath, targetPath); err != nil {
 		return err
 	}
-	// ⑦ Đánh dấu thành công
-	// Rename xong thì file tạm không còn tồn tại (đã biến thành file đích). Nếu để defer chạy os.Remove(tmpPath) thì hoặc báo lỗi vô nghĩa, hoặc tệ hơn là xoá nhầm. Gán tmpPath = "" để defer biết "không cần dọn nữa"
-	tmpPath = "" // Đánh dấu đã rename thành công để defer không xóa
+
+	// ⑦ Rename xong thì file tạm không còn tồn tại (đã biến thành file đích). Nếu để defer chạy os.Remove(tmpPath) thì hoặc báo lỗi vô nghĩa, hoặc tệ hơn là xoá nhầm. Gán tmpPath = "" để defer biết "không cần dọn nữa"
+	tmpPath = ""
 	return nil
 }
 
