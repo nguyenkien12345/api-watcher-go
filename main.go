@@ -273,54 +273,106 @@ func (w *Watcher) HandleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *ht
 	return resp
 }
 
-// + Hàm processRuleMatch thực hiện chuẩn hóa JSON, ghi file Origin hoặc xuất file Diff.
+// + Hàm processRuleMatch xử lý một response đã khớp rule: chuẩn hoá dữ liệu, lưu bản gốc (nếu là lần đầu) hoặc so sánh với bản gốc để xuất file diff và bắn thông báo
+// - w *Watcher: receiver con trỏ để dùng chung kho khóa fileLocks và cơ chế cooldown của notifyAsync
+// - rule: rule vừa khớp (chứa Pattern, OutputPath, IgnoreKeys)
+// - rawBody: dữ liệu response gốc (đã giải nén gzip/deflate từ HandleResponse)
+// - Trả về: error nếu đọc/ghi file thất bại, hoặc nil nếu xử lý xong
 func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
+	// - normalized ([]byte): JSON đã xoá các key trong rule.IgnoreKeys, sắp xếp key theo alphabet và format đẹp (nếu không phải JSON thì giữ nguyên raw bytes)
+	// - parsedVal (any): cấu trúc JSON đã parse sau khi xoá IgnoreKeys, là nil nếu không phải JSON
+	// => Lý do gọi ngoài lock: bước parse/format tốn CPU, làm xong trước rồi mới khóa file để giảm thời gian các goroutine khác phải chờ
 	normalized, parsedVal := normalizePayload(rawBody, rule.IgnoreKeys)
 
-	// Khóa theo từng file đích để chống Race Condition khi nhiều request tới cùng lúc
+	// - Lấy mutex riêng cho rule.OutputPath (chỉ khóa cùng 1 file, các file khác vẫn chạy song song bình thường)
 	lock := w.getFileLock(rule.OutputPath)
+	// - Chống Race Condition khi 2 request cùng khớp 1 rule tới đồng thời (tránh cả 2 cùng thấy file chưa tồn tại rồi ghi đè nhau)
 	lock.Lock()
+	// defer lock.Unlock(): đảm bảo luôn nhả khóa ở mọi nhánh return (kể cả khi lỗi)
 	defer lock.Unlock()
 
+	// - fmt.Errorf(...): tạo ra 1 giá trị error (chưa in gì ra màn hình) để return lên cho hàm cha (HandleResponse) xử lý/in lỗi. Dùng khi hàm thất bại và phải dừng
+	// - log.Printf(...): in thẳng ra terminal kèm timestamp, hàm vẫn chạy tiếp bình thường. Dùng để ghi nhận trạng thái chạy ([ORIGIN], [OK], [DIFF!])
+
+	// - Đọc file Origin — xử lý lần đầu tiên
+	// - Khi os.ReadFile trả về lỗi, chia 2 trường hợp:
 	originBytes, err := os.ReadFile(rule.OutputPath)
 	if err != nil {
+		// - Lỗi khác NotExist (vd: không có quyền đọc, đường dẫn là thư mục...): dừng ngay và trả lỗi về cho HandleResponse in log
 		if !os.IsNotExist(err) {
+			// %q và %w không phải tên biến, mà là ký hiệu định dạng (format verb) quy định sẵn của Go — không tự đặt tên khác được (như %x1, %ten), chỉ chọn đúng ký hiệu Go cung cấp
+
+			// Ký hiệu	Nghĩa								Ví dụ kết quả		Có bắt buộc không?
+			// %s		string — in chuỗi bình thường		out/user.json		Dùng cho chuỗi thông thường
+			// %q		quoted — in chuỗi có dấu "..."		"out/user.json"		Không bắt buộc, có thể đổi sang %s. Dùng %q để dễ thấy lỗi nếu đường dẫn rỗng "" hoặc thừa khoảng trắng " out.json "
+			// %w		wrap — gói err gốc vào lỗi mới		permission denied	Chỉ dùng được trong fmt.Errorf. Có thể thay bằng %v, nhưng mất khả năng truy ngược lỗi gốc bằng errors.Is / errors.As
 			return fmt.Errorf("không thể đọc file origin %q: %w", rule.OutputPath, err)
 		}
 
-		// LẦN ĐẦU TIÊN: Ghi file Origin bằng Atomic Write
+		// - Ghi file Origin bằng Atomic Write
+		// - Ghi normalized ra rule.OutputPath bằng writeFileAtomic
 		if err := writeFileAtomic(rule.OutputPath, normalized); err != nil {
 			return fmt.Errorf("không thể ghi file origin %q: %w", rule.OutputPath, err)
 		}
 
 		log.Printf("[ORIGIN] 📌 Đã ghi bản gốc: %s -> %s", rule.Pattern, rule.OutputPath)
+
 		w.notifyAsync(
 			rule.Pattern+":origin",
 			"📌 API Origin Saved",
 			fmt.Sprintf("Đã lưu bản gốc: %s", filepath.Base(rule.OutputPath)),
 		)
+
+		// - Thoát hàm
 		return nil
+
+		// Ví dụ chạy qua 3 lần gọi API liên tiếp
+		// Giả sử rule = Rule{Pattern: "/api/user", OutputPath: "out/user.json", IgnoreKeys: {"timestamp": true}}.
+
+		// Lần gọi	 rawBody từ server						  Sau normalizePayload (bỏ timestamp)	 Trạng thái file out/user.json									Hành động xảy ra
+		// Lần 1	 {"name":"An","age":20,"timestamp":100}	  {\n  "age": 20,\n  "name": "An"\n}	 Chưa tồn tại (IsNotExist)										Tạo out/user.json. Log [ORIGIN] + Toast API Origin Saved
+		// Lần 2	 {"age":20,"name":"An","timestamp":999}	  {\n  "age": 20,\n  "name": "An"\n}	 Đã tồn tại, byte khớp 100% (dù thứ tự key và timestamp khác)	Không ghi file. Log [OK] ✅ Không có thay đổi
+		// Lần 3	 {"name":"An","age":21,"timestamp":1005}  {\n  "age": 21,\n  "name": "An"\n}	 Đã tồn tại, khác byte tại "age"	                            Ghi out/user_diff.json (giữ nguyên out/user.json). diffHint = "Thay đổi tại: $.age". Log [DIFF!] + Toast API Diff Detected!
 	}
 
-	// Chuẩn hóa lại cả dữ liệu trong file Origin (phòng trường hợp user vừa thêm ignore_keys mới)
+	// - Tại sao phải normalizePayload lại originBytes dù lúc ghi đã chuẩn hoá? Phòng trường hợp sau khi tạo file Origin, user sửa config thêm ignore_keys mới (vd thêm "request_id")
+	// hoặc tự chỉnh format file Origin. Chuẩn hoá lại cả hai phía theo cùng rule.IgnoreKeys mới đảm bảo so sánh công bằng
 	normalizedOrigin, originVal := normalizePayload(originBytes, rule.IgnoreKeys)
 	if bytes.Equal(normalizedOrigin, normalized) {
+		// - bytes.Equal: so sánh từng byte. Vì JSON đã được sort key và indent đồng nhất, hai JSON giống nhau về dữ liệu sẽ cho ra mảng byte giống hệt nhau
 		log.Printf("[OK] ✅ Không có thay đổi: %s", rule.Pattern)
+		// - Thoát hàm
 		return nil
 	}
 
-	// PHÁT HIỆN THAY ĐỔI: Lưu ra file *_diff.ext
+	// Phát hiện thay đổi — xuất file Diff & báo Toast
+
+	// - buildDiffPath: Đổi out/users.json → out/users_diff.json
 	diffPath := buildDiffPath(rule.OutputPath)
+
+	// - Ghi bản mới vào diffPath (giữ nguyên file Origin không đụng tới; nếu có diff mới hơn ở lần sau thì *_diff.json sẽ được cập nhật bằng bản mới nhất)
 	if err := writeFileAtomic(diffPath, normalized); err != nil {
 		return fmt.Errorf("không thể ghi file diff %q: %w", diffPath, err)
 	}
 
+	// Chỉ ra tối đa 3 đường dẫn JSON bị đổi (vd Thay đổi tại: $.price, $.items[0].name)
 	diffHint := summarizeJSONDiff(originVal, parsedVal)
+
+	// - Tại sao log.Printf("[DIFF!] ... %s -> %s (%s)", ...) chỉ dùng %s?
+	// 	1) Không dùng %w vì:
+	// 	 - Dòng này không có biến err (cả 3 tham số rule.Pattern, diffPath, diffHint đều là string)
+	//   - log.Printf vốn không hỗ trợ %w (%w chỉ tồn tại trong fmt.Errorf)
+	//  2) Dùng %s thay vì %q vì log này in cho người đọc nhìn nhanh
+	//   - %s: /api/user -> out/user_diff.json (Thay đổi tại: $.age) (gọn, sạch mắt)
+	//   - %q: "/api/user" -> "out/user_diff.json" ("Thay đổi tại: $.age") (rối mắt với nhiều dấu ngoặc kép)
 	log.Printf("[DIFF!] ⚠️ Phát hiện thay đổi: %s -> %s (%s)", rule.Pattern, diffPath, diffHint)
 
+	// Bắn toast với key rule.Pattern + ":diff" (tách cooldown riêng với :origin để nếu vừa lưu Origin xong mà có Diff ngay thì vẫn hiện thông báo Diff)
 	toastMsg := fmt.Sprintf("API: %s\nFile: %s\n%s", rule.Pattern, filepath.Base(diffPath), diffHint)
 	w.notifyAsync(rule.Pattern+":diff", "⚠️ API Diff Detected!", toastMsg)
+
 	return nil
+
 }
 
 // + Hàm getFileLock nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
