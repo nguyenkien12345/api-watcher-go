@@ -278,6 +278,13 @@ func (w *Watcher) HandleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *ht
 // - rule: rule vừa khớp (chứa Pattern, OutputPath, IgnoreKeys)
 // - rawBody: dữ liệu response gốc (đã giải nén gzip/deflate từ HandleResponse)
 // - Trả về: error nếu đọc/ghi file thất bại, hoặc nil nếu xử lý xong
+// Ví dụ chạy qua 3 lần gọi API liên tiếp
+// Giả sử rule = Rule{Pattern: "/api/user", OutputPath: "out/user.json", IgnoreKeys: {"timestamp": true}}.
+
+// Lần gọi	 rawBody từ server						  Sau normalizePayload (bỏ timestamp)	 Trạng thái file out/user.json									Hành động xảy ra
+// Lần 1	 {"name":"An","age":20,"timestamp":100}	  {\n  "age": 20,\n  "name": "An"\n}	 Chưa tồn tại (IsNotExist)										Tạo out/user.json. Log [ORIGIN] + Toast API Origin Saved
+// Lần 2	 {"age":20,"name":"An","timestamp":999}	  {\n  "age": 20,\n  "name": "An"\n}	 Đã tồn tại, byte khớp 100% (dù thứ tự key và timestamp khác)	Không ghi file. Log [OK] ✅ Không có thay đổi
+// Lần 3	 {"name":"An","age":21,"timestamp":1005}  {\n  "age": 21,\n  "name": "An"\n}	 Đã tồn tại, khác byte tại "age"	                            Ghi out/user_diff.json (giữ nguyên out/user.json). diffHint = "Thay đổi tại: $.age". Log [DIFF!] + Toast API Diff Detected!
 func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	// - normalized ([]byte): JSON đã xoá các key trong rule.IgnoreKeys, sắp xếp key theo alphabet và format đẹp (nếu không phải JSON thì giữ nguyên raw bytes)
 	// - parsedVal (any): cấu trúc JSON đã parse sau khi xoá IgnoreKeys, là nil nếu không phải JSON
@@ -326,14 +333,6 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 
 		// - Thoát hàm
 		return nil
-
-		// Ví dụ chạy qua 3 lần gọi API liên tiếp
-		// Giả sử rule = Rule{Pattern: "/api/user", OutputPath: "out/user.json", IgnoreKeys: {"timestamp": true}}.
-
-		// Lần gọi	 rawBody từ server						  Sau normalizePayload (bỏ timestamp)	 Trạng thái file out/user.json									Hành động xảy ra
-		// Lần 1	 {"name":"An","age":20,"timestamp":100}	  {\n  "age": 20,\n  "name": "An"\n}	 Chưa tồn tại (IsNotExist)										Tạo out/user.json. Log [ORIGIN] + Toast API Origin Saved
-		// Lần 2	 {"age":20,"name":"An","timestamp":999}	  {\n  "age": 20,\n  "name": "An"\n}	 Đã tồn tại, byte khớp 100% (dù thứ tự key và timestamp khác)	Không ghi file. Log [OK] ✅ Không có thay đổi
-		// Lần 3	 {"name":"An","age":21,"timestamp":1005}  {\n  "age": 21,\n  "name": "An"\n}	 Đã tồn tại, khác byte tại "age"	                            Ghi out/user_diff.json (giữ nguyên out/user.json). diffHint = "Thay đổi tại: $.age". Log [DIFF!] + Toast API Diff Detected!
 	}
 
 	// - Tại sao phải normalizePayload lại originBytes dù lúc ghi đã chuẩn hoá? Phòng trường hợp sau khi tạo file Origin, user sửa config thêm ignore_keys mới (vd thêm "request_id")
