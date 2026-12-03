@@ -915,11 +915,7 @@ func parseRulesJSON(raw []byte, cfg Config) ([]Rule, error) {
 // + Hàm parseInlineRules có nhiệm vụ chuyển chuỗi rule truyền nhanh từ CLI (cờ -watch, phân tách bằng dấu ,) thành danh sách []Rule chuẩn hoá
 // Ví dụ: -watch "auction-section-list=./output/auction.json,/api/v1/users"
 // - inline: chuỗi user nhập ở CLI, ví dụ "/api/a=./out/a.json, /api/b"
-// - cfg: cấu hình chung, hàm chỉ dùng 2 trường:
-//   - cfg.IgnoreKeys: các key JSON cần bỏ qua khi so sánh
-//   - cfg.OutputDir: thư mục đầu ra mặc định khi user không chỉ định đường dẫn file
-//
-// => Trả về: []Rule (hoặc nil nếu chuỗi rỗng)
+// - cfg: cấu hình chung, hàm chỉ dùng 2 trường: cfg.IgnoreKeys, cfg.OutputDir
 func parseInlineRules(inline string, cfg Config) []Rule {
 	// Bước 1: Kiểm tra đầu vào rỗng
 	if strings.TrimSpace(inline) == "" {
@@ -950,6 +946,7 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 			// - target giữ giá trị mặc định ""
 			pattern = entry
 		}
+
 		// Lọc hợp lệ và tạo Rule
 		if pattern != "" {
 			// methods = nil: rule truyền từ CLI không lọc HTTP method (chấp nhận mọi method).
@@ -961,15 +958,15 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 	// Ví dụ chạy từng bước:
 	// Giả sử cfg = Config{OutputDir: "./output", IgnoreKeys: []string{"timestamp"}}
 	// parseInlineRules(" auction-list = ./custom/auction.json , /api/v1/users , , =./orphan.json ", cfg)
-	//
+
 	// Sau strings.Split(inline, ",") có 4 entry:
-	//
+
 	// #  entry (sau TrimSpace)                     SplitN("=", 2)                                          Kết quả
 	// 1  "auction-list = ./custom/auction.json"    pattern="auction-list", target="./custom/auction.json"  Thêm Rule (OutputPath: "custom/auction.json")
 	// 2  "/api/v1/users"                           pattern="/api/v1/users", target=""                      Thêm Rule (tự sinh OutputPath: "output/api_v1_users.json")
 	// 3  ""                                        (rỗng -> continue)                                      Bỏ qua
 	// 4  "=./orphan.json"                          pattern="", target="./orphan.json"                      Bỏ qua (pattern rỗng)
-	//
+
 	// + Kết quả trả về ([]Rule gồm 2 phần tử):
 	// []Rule{
 	//     {
