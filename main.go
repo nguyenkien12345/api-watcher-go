@@ -309,6 +309,7 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 			return fmt.Errorf("không thể đọc file origin %q: %w", rule.OutputPath, err)
 		}
 
+		// - Lỗi NotExist (file chưa tồn tại → lần đầu bắt được API này)
 		// - Ghi file Origin bằng Atomic Write
 		// - Ghi normalized ra rule.OutputPath bằng writeFileAtomic
 		if err := writeFileAtomic(rule.OutputPath, normalized); err != nil {
@@ -372,7 +373,6 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	w.notifyAsync(rule.Pattern+":diff", "⚠️ API Diff Detected!", toastMsg)
 
 	return nil
-
 }
 
 // + Hàm getFileLock nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
