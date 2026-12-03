@@ -489,13 +489,8 @@ func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
 	return true
 }
 
-// + Hàm extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng,
-// khôi phục nguyên trạng resp.Body cho trình duyệt và giải nén gzip/deflate nếu có.
+// + Hàm extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng, khôi phục nguyên trạng resp.Body cho trình duyệt và giải nén gzip/deflate nếu có
 func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
-	// ===== Hình dung trước: body là vòi nước, không phải xô nước =====
-	// - resp.Body giống vòi nước đang chảy: bạn hứng nước (đọc) thì nước chảy qua và hết, không hứng lại lần hai được
-	// - Ví dụ
-
 	// Vòi nước (resp.Body) ──► hứng hết vào xô	──► rawBytes
 	//                                               │
 	//                         ┌─────────────────────┴───────────┐
@@ -511,7 +506,6 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	//                        → giải nén (gzip/deflate) → trả JSON cho proxy so sánh
 
 	// Đoạn 1: hứng nước, có giới hạn
-	// Lưu ý: KHÔNG dùng defer origBody.Close() ở đây, vì nhánh quá lớn (Đoạn 3) cần giữ origBody mở để trình duyệt đọc nốt phần còn lại
 	origBody := resp.Body
 
 	// - io.ReadAll: đọc hết luồng vào []byte
@@ -595,17 +589,13 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 		return rawBytes, nil
 	}
 
-	// - Dòng này làm gì: đọc toàn bộ nội dung đã giải nén từ reader, nhưng tối đa maxBytes byte, rồi trả kết quả ([]byte, error) ra khỏi hàm
-	// - Đọc từ trong ra ngoài, gồm 3 lớp:
-	// - reader  →  io.LimitReader(reader, maxBytes)  →  io.ReadAll(...)  →  return
+	// - Đọc toàn bộ nội dung đã giải nén từ reader, nhưng tối đa maxBytes byte, rồi trả kết quả ([]byte, error) ra khỏi hàm trùng đúng chữ ký của hàm extractResponseBody
 
 	// Lớp								Vai trò																Hình dung
 	// reader							Luồng tự giải nén khi đọc (tạo từ gzip.NewReader)					Vòi nước đã gắn máy lọc
 	// io.LimitReader(reader, maxBytes)	Bọc reader lại, chỉ cho chảy tối đa maxBytes byte rồi giả vờ hết	Van chặn ở đầu vòi
 	// io.ReadAll(...)					Hứng hết nước chảy ra vào một cái xô []byte							Xô hứng
 	// return							Trả thẳng xô và (nếu có) lỗi										Đưa xô cho người gọi
-
-	// io.ReadAll trả ([]byte, error), trùng đúng chữ ký của hàm extractResponseBody, nên viết return io.ReadAll(...) là xong, không cần tách ra
 	return io.ReadAll(io.LimitReader(reader, maxBytes))
 }
 
