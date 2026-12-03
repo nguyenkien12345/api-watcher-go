@@ -864,17 +864,17 @@ func writeFileAtomic(targetPath string, content []byte) error {
 	return nil
 }
 
-// Hàm buildDiffPath nhận đường dẫn file bản gốc, trả về đường dẫn file diff tương ứng bằng cách chèn _diff vào trước phần đuôi file.
+// - Hàm buildDiffPath nhận đường dẫn file bản gốc, trả về đường dẫn file diff tương ứng bằng cách chèn _diff vào trước phần đuôi file
 func buildDiffPath(targetPath string) string {
-	// VD: targetPath là "out/users.json"
-	ext := filepath.Ext(targetPath) // Lấy ra đuôi file => ".json"
+	// VD: targetPath là "out/users.json". Lấy ra đuôi file => ".json"
+	ext := filepath.Ext(targetPath)
 
 	if ext == "" {
 		return targetPath + "_diff.json"
 	}
 
+	// - Nó cắt đúng chuỗi ext ở cuối (nếu có). Nếu chuỗi không kết thúc bằng ext thì trả nguyên xi, không cắt nhầm
 	// VD: strings.TrimSuffix("out/users.json", ".json")   // "out/users"
-	// Nó cắt đúng chuỗi ext ở cuối (nếu có). Nếu chuỗi không kết thúc bằng ext thì trả nguyên xi, không cắt nhầm
 	return strings.TrimSuffix(targetPath, ext) + "_diff" + ext
 }
 
