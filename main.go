@@ -91,7 +91,7 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 	return w, nil
 }
 
-// reloadRulesIfNeeded tự động nạp lại rules.json nếu file có thay đổi (Hot-Reload)
+// + Hàm reloadRulesIfNeeded tự động nạp lại rules.json nếu file có thay đổi (Hot-Reload)
 // và kết hợp với các rule truyền động qua tham số dòng lệnh (-watch).
 func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 	var fileModTime time.Time
@@ -249,7 +249,7 @@ func (w *Watcher) HandleRequest(req *http.Request, _ *goproxy.ProxyCtx) (*http.R
 	return req, nil
 }
 
-// HandleResponse xử lý kết quả trả về từ server, chuẩn hóa dữ liệu và kiểm tra Diff.
+// + Hàm HandleResponse xử lý kết quả trả về từ server, chuẩn hóa dữ liệu và kiểm tra Diff.
 func (w *Watcher) HandleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {
 	if !shouldInspectResponse(resp, ctx) {
 		return resp
@@ -278,7 +278,7 @@ func (w *Watcher) HandleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *ht
 	return resp
 }
 
-// processRuleMatch thực hiện chuẩn hóa JSON, ghi file Origin hoặc xuất file Diff.
+// + Hàm processRuleMatch thực hiện chuẩn hóa JSON, ghi file Origin hoặc xuất file Diff.
 func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	normalized, parsedVal := normalizePayload(rawBody, rule.IgnoreKeys)
 
@@ -328,7 +328,7 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	return nil
 }
 
-// - Hàm getFileLock nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
+// + Hàm getFileLock nhận một đường dẫn file và trả về chiếc khoá dành riêng cho file đó. Vì Watcher có field fileLocks là kho chứa "mỗi file một khoá".
 // - Phần (w *Watcher) đứng trước tên hàm gọi là receiver: nó gắn hàm này vào kiểu Watcher
 // - w đóng vai trò this. Go không có từ khoá this, bạn tự đặt tên. Quy ước là dùng 1–2 chữ cái đầu của tên kiểu (w cho Watcher, c cho Config)
 // - *Watcher là pointer receiver: method nhận con trỏ, không nhận bản copy. struct chứa khoá thì không được copy
@@ -369,7 +369,7 @@ func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	return actual.(*sync.Mutex)
 }
 
-// Hàm notifyAsync gửi Toast Notification bất đồng bộ kèm cơ chế Cooldown chống spam.
+// + Hàm notifyAsync gửi Toast Notification bất đồng bộ kèm cơ chế Cooldown chống spam.
 func (w *Watcher) notifyAsync(key, title, message string) {
 	// - Vì sao cần toastMu: lastToasted là map thường, nhiều request (goroutine) cùng đọc/ghi một lúc là crash (concurrent map writes)
 	w.toastMu.Lock()
@@ -401,7 +401,7 @@ func (w *Watcher) notifyAsync(key, title, message string) {
 // Các hàm xử lý HTTP, Giải nén & Chuẩn hóa JSON (Pure / Reusable Functions)
 // ============================================================================
 
-// Hàm này nhận vào HTTP method của request ("GET", "POST"...) và trả lời câu hỏi "request này có đáng để theo dõi không?". Bốn method OPTIONS, HEAD, CONNECT, TRACE trả false, mọi method còn lại trả true
+// + Hàm này nhận vào HTTP method của request ("GET", "POST"...) và trả lời câu hỏi "request này có đáng để theo dõi không?". Bốn method OPTIONS, HEAD, CONNECT, TRACE trả false, mọi method còn lại trả true
 func isTrackableMethod(method string) bool {
 	switch strings.ToUpper(method) {
 	case http.MethodOptions, http.MethodHead, http.MethodConnect, http.MethodTrace:
@@ -442,7 +442,7 @@ func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
 	return true
 }
 
-// Hàm extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng,
+// + Hàm extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng,
 // khôi phục nguyên trạng resp.Body cho trình duyệt và giải nén gzip/deflate nếu có.
 func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	// ===== Hình dung trước: body là vòi nước, không phải xô nước =====
@@ -562,7 +562,7 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(reader, maxBytes))
 }
 
-// Hàm normalizePayload nhận body thô ([]byte) và trả về 2 thứ:
+// + Hàm normalizePayload nhận body thô ([]byte) và trả về 2 thứ:
 // - Bản chuẩn hoá ([]byte): JSON đã bỏ key động, sắp xếp key theo alphabet, thụt lề đẹp. Dùng để so sánh và ghi ra file
 // - Bản đã parse (any): cây dữ liệu để summarizeJSONDiff tìm chỗ khác
 // => Mục đích: hai response cùng nội dung nhưng khác thứ tự key, khác khoảng trắng, hay khác timestamp thì sau khi chuẩn hoá phải giống hệt từng byte, nếu không lần nào cũng báo diff giả
@@ -609,7 +609,7 @@ func normalizePayload(raw []byte, ignoreKeys map[string]bool) ([]byte, any) {
 	return formatted, data
 }
 
-// Hàm stripIgnoredKeys nhận một cục JSON đã parse (có thể lồng nhiều tầng) và trả về bản đã xoá hết các key nằm trong danh sách bỏ qua (như timestamp, requestId), ở mọi độ sâu
+// + Hàm stripIgnoredKeys nhận một cục JSON đã parse (có thể lồng nhiều tầng) và trả về bản đã xoá hết các key nằm trong danh sách bỏ qua (như timestamp, requestId), ở mọi độ sâu
 // Nó dùng đệ quy: gặp object thì duyệt từng key, gặp mảng thì duyệt từng phần tử, và mỗi con lại gọi chính hàm này
 func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 	// Chữ type ở đây là từ khoá. Viết v.(type) ngoài switch là lỗi compile. Trong đó val là biến mới, type hỏi "v là kiểu gì?". v.(type) chính là họ hàng của actual.(*sync.Mutex)
@@ -864,7 +864,7 @@ func writeFileAtomic(targetPath string, content []byte) error {
 	return nil
 }
 
-// - Hàm buildDiffPath nhận đường dẫn file bản gốc, trả về đường dẫn file diff tương ứng bằng cách chèn _diff vào trước phần đuôi file
+// + Hàm buildDiffPath nhận đường dẫn file bản gốc, trả về đường dẫn file diff tương ứng bằng cách chèn _diff vào trước phần đuôi file
 func buildDiffPath(targetPath string) string {
 	// VD: targetPath là "out/users.json". Lấy ra đuôi file => ".json"
 	ext := filepath.Ext(targetPath)
@@ -878,7 +878,7 @@ func buildDiffPath(targetPath string) string {
 	return strings.TrimSuffix(targetPath, ext) + "_diff" + ext
 }
 
-// parseRulesJSON hỗ trợ cả định dạng chuỗi đơn giản {"/api": "./out.json"}
+// + Hàm parseRulesJSON hỗ trợ cả định dạng chuỗi đơn giản {"/api": "./out.json"}
 // lẫn định dạng object nâng cao {"/api": {"output": "./out.json", "methods": ["GET"], "ignore_keys": ["timestamp"]}}.
 func parseRulesJSON(raw []byte, cfg Config) ([]Rule, error) {
 	var rawMap map[string]json.RawMessage
@@ -912,7 +912,7 @@ func parseRulesJSON(raw []byte, cfg Config) ([]Rule, error) {
 	return rules, nil
 }
 
-// Hàm parseInlineRules có nhiệm vụ chuyển chuỗi rule truyền nhanh từ CLI (cờ -watch, phân tách bằng dấu ,) thành danh sách []Rule chuẩn hoá
+// + Hàm parseInlineRules có nhiệm vụ chuyển chuỗi rule truyền nhanh từ CLI (cờ -watch, phân tách bằng dấu ,) thành danh sách []Rule chuẩn hoá
 // Ví dụ: -watch "auction-section-list=./output/auction.json,/api/v1/users"
 // - inline: chuỗi user nhập ở CLI, ví dụ "/api/a=./out/a.json, /api/b"
 // - cfg: cấu hình chung, hàm chỉ dùng 2 trường:
@@ -988,7 +988,7 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 	return rules
 }
 
-// - Tạo sẵn một bộ lọc regex để tìm các ký tự không an toàn khi dùng làm tên file (khoảng trắng, /, ?, :, *...)
+// + Tạo sẵn một bộ lọc regex để tìm các ký tự không an toàn khi dùng làm tên file (khoảng trắng, /, ?, :, *...)
 // VD: _api_users_page_1 => api_users_page_1.json
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
@@ -1093,7 +1093,7 @@ func mergeRules(fileRules, inlineRules []Rule) []Rule {
 	return merged
 }
 
-// - Hàm ensureCACert đảm bảo file chứng chỉ CA (ca.crt) tồn tại trên đĩa
+// + Hàm ensureCACert đảm bảo file chứng chỉ CA (ca.crt) tồn tại trên đĩa
 // - Proxy muốn đọc được nội dung HTTPS thì phải "đóng giả" server, và trình duyệt chỉ chấp nhận nếu bạn tin tưởng chứng chỉ của proxy.
 // - File ca.crt chính là chứng chỉ đó, bạn import vào trình duyệt/hệ điều hành một lần. Nếu không, mọi trang HTTPS sẽ báo lỗi chứng chỉ
 func ensureCACert(caFile string) error {
@@ -1117,7 +1117,7 @@ func ensureCACert(caFile string) error {
 	return nil
 }
 
-// - Hàm parseFlags đọc các tham số người dùng gõ trên dòng lệnh (-addr, -watch...), rồi gom chúng vào một struct Config để trả về
+// + Hàm parseFlags đọc các tham số người dùng gõ trên dòng lệnh (-addr, -watch...), rồi gom chúng vào một struct Config để trả về
 // Ví dụ: go run . -addr :9000 -ignore-keys "timestamp,requestId" -toast-cooldown 10s
 // - Mỗi hàm flag.Xxx nhận 3 thứ: tên cờ, giá trị mặc định, mô tả
 func parseFlags() Config {
