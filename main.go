@@ -990,7 +990,6 @@ func parseInlineRules(inline string, cfg Config) []Rule {
 
 // - Tạo sẵn một bộ lọc regex để tìm các ký tự không an toàn khi dùng làm tên file (khoảng trắng, /, ?, :, *...)
 // VD: _api_users_page_1 => api_users_page_1.json
-// - Biến này nằm ngoài mọi hàm, nên chỉ được biên dịch một lần khi chương trình khởi động, rồi mọi lần gọi buildRule dùng lại. Biên dịch regex khá tốn, đặt trong hàm là phí vì mỗi lần gọi lại biên dịch lại. Tương tự việc bạn khai báo const re = /.../ ở đầu file JS thay vì trong hàm.
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
 // + Hàm buildRule nhận dữ liệu thô của một rule (do user viết trong rules.json hoặc cờ -watch) và chuẩn hoá thành struct Rule sạch sẽ, đầy đủ để chương trình dùng. Đây chính là hàm chuyển từ RuleConfigJSON sang Rule
