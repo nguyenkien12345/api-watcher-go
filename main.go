@@ -147,10 +147,7 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 		return nil
 	}
 
-	// + Kiểm tra hot-reload trước khi match:
 	// - Tham số false trong reloadRulesIfNeeded có nghĩa là "chỉ nạp lại nếu file đã đổi"
-	// - Nếu nạp lỗi (ví dụ bạn đang sửa rules.json dở dang, JSON sai cú pháp), chương trình chỉ ghi log rồi đi tiếp với rule cũ, không return. Nhờ vậy sửa file sai không làm proxy ngừng hoạt động
-	// - log.Printf giống console.log. %v là chỗ điền giá trị bất kỳ (ở đây là lỗi)
 	if err := w.reloadRulesIfNeeded(false); err != nil {
 		log.Printf("⚠️ Cảnh báo reload rules: %v (giữ nguyên cấu hình cũ)", err)
 	}
@@ -160,10 +157,8 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 	method := strings.ToUpper(req.Method)
 
 	// - RLock() là khoá đọc (nhiều goroutine cùng đọc được, nhưng chặn người ghi). Cần khoá vì reloadRulesIfNeeded ở goroutine khác có thể đang thay cả danh sách rules đúng lúc ta duyệt
-	// - Chúng ta sẽ không viết RUnlock() ở cuối hàm. Vì hàm có thể thoát ở nhiều chỗ (nhiều return, hoặc panic)
 	// - Quên nhả khoá một lần là mọi request sau bị treo mãi. Đặt defer ngay sau Lock thì không thể quên. So với JS thì nó giống finally, nhưng viết ngay cạnh chỗ khoá thay vì dồn xuống cuối
-	// - Quy tắc: Lock() xong thì dòng kế tiếp là defer Unlock()
-	// - defer nghĩa là: "chạy dòng này khi hàm kết thúc", bất kể kết thúc bằng cách nào
+	// - Quy tắc: Lock() xong thì dòng kế tiếp là defer Unlock(). defer nghĩa là: "chạy dòng này khi hàm kết thúc", bất kể kết thúc bằng cách nào
 	w.rulesMu.RLock()
 	defer w.rulesMu.RUnlock()
 
@@ -191,6 +186,7 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 		// Lưu ý phải gán lại: matched = append(matched, r), vì append có thể trả về một slice mới. Viết append(matched, r) mà không gán là kết quả bị vứt đi.
 		matched = append(matched, r)
 	}
+
 	return matched
 }
 
