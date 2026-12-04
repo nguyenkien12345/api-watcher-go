@@ -278,16 +278,7 @@ func (w *Watcher) HandleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *ht
 // - rule: rule vừa khớp (chứa Pattern, OutputPath, IgnoreKeys)
 // - rawBody: dữ liệu response gốc (đã giải nén gzip/deflate từ HandleResponse)
 // - Trả về: error nếu đọc/ghi file thất bại, hoặc nil nếu xử lý xong
-// Ví dụ chạy qua 3 lần gọi API liên tiếp
-// Giả sử rule = Rule{Pattern: "/api/user", OutputPath: "out/user.json", IgnoreKeys: {"timestamp": true}}.
-
-// Lần gọi	 rawBody từ server						  Sau normalizePayload (bỏ timestamp)	 Trạng thái file out/user.json									Hành động xảy ra
-// Lần 1	 {"name":"An","age":20,"timestamp":100}	  {\n  "age": 20,\n  "name": "An"\n}	 Chưa tồn tại (IsNotExist)										Tạo out/user.json. Log [ORIGIN] + Toast API Origin Saved
-// Lần 2	 {"age":20,"name":"An","timestamp":999}	  {\n  "age": 20,\n  "name": "An"\n}	 Đã tồn tại, byte khớp 100% (dù thứ tự key và timestamp khác)	Không ghi file. Log [OK] ✅ Không có thay đổi
-// Lần 3	 {"name":"An","age":21,"timestamp":1005}  {\n  "age": 21,\n  "name": "An"\n}	 Đã tồn tại, khác byte tại "age"	                            Ghi out/user_diff.json (giữ nguyên out/user.json). diffHint = "Thay đổi tại: $.age". Log [DIFF!] + Toast API Diff Detected!
 func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
-	// - normalized ([]byte): JSON đã xoá các key trong rule.IgnoreKeys, sắp xếp key theo alphabet và format đẹp (nếu không phải JSON thì giữ nguyên raw bytes)
-	// - parsedVal (any): cấu trúc JSON đã parse sau khi xoá IgnoreKeys, là nil nếu không phải JSON
 	// => Lý do gọi ngoài lock: bước parse/format tốn CPU, làm xong trước rồi mới khóa file để giảm thời gian các goroutine khác phải chờ
 	normalized, parsedVal := normalizePayload(rawBody, rule.IgnoreKeys)
 
@@ -307,7 +298,7 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	if err != nil {
 		// - Lỗi khác NotExist (vd: không có quyền đọc, đường dẫn là thư mục...): dừng ngay và trả lỗi về cho HandleResponse in log
 		if !os.IsNotExist(err) {
-			// %q và %w không phải tên biến, mà là ký hiệu định dạng (format verb) quy định sẵn của Go — không tự đặt tên khác được (như %x1, %ten), chỉ chọn đúng ký hiệu Go cung cấp
+			// %q và %w không phải tên biến, mà là ký hiệu định dạng (format verb) quy định sẵn của Go — không tự đặt tên khác được (như %x1, %ten)
 
 			// Ký hiệu	Nghĩa								Ví dụ kết quả		Có bắt buộc không?
 			// %s		string — in chuỗi bình thường		out/user.json		Dùng cho chuỗi thông thường
@@ -317,7 +308,6 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 		}
 
 		// - Lỗi NotExist (file chưa tồn tại → lần đầu bắt được API này)
-		// - Ghi file Origin bằng Atomic Write
 		// - Ghi normalized ra rule.OutputPath bằng writeFileAtomic
 		if err := writeFileAtomic(rule.OutputPath, normalized); err != nil {
 			return fmt.Errorf("không thể ghi file origin %q: %w", rule.OutputPath, err)
@@ -341,7 +331,6 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	if bytes.Equal(normalizedOrigin, normalized) {
 		// - bytes.Equal: so sánh từng byte. Vì JSON đã được sort key và indent đồng nhất, hai JSON giống nhau về dữ liệu sẽ cho ra mảng byte giống hệt nhau
 		log.Printf("[OK] ✅ Không có thay đổi: %s", rule.Pattern)
-		// - Thoát hàm
 		return nil
 	}
 
@@ -361,13 +350,11 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 	// - Tại sao log.Printf("[DIFF!] ... %s -> %s (%s)", ...) chỉ dùng %s?
 	// 	1) Không dùng %w vì:
 	// 	 - Dòng này không có biến err (cả 3 tham số rule.Pattern, diffPath, diffHint đều là string)
-	//   - log.Printf vốn không hỗ trợ %w (%w chỉ tồn tại trong fmt.Errorf)
 	//  2) Dùng %s thay vì %q vì log này in cho người đọc nhìn nhanh
 	//   - %s: /api/user -> out/user_diff.json (Thay đổi tại: $.age) (gọn, sạch mắt)
 	//   - %q: "/api/user" -> "out/user_diff.json" ("Thay đổi tại: $.age") (rối mắt với nhiều dấu ngoặc kép)
 	log.Printf("[DIFF!] ⚠️ Phát hiện thay đổi: %s -> %s (%s)", rule.Pattern, diffPath, diffHint)
 
-	// Bắn toast với key rule.Pattern + ":diff" (tách cooldown riêng với :origin để nếu vừa lưu Origin xong mà có Diff ngay thì vẫn hiện thông báo Diff)
 	toastMsg := fmt.Sprintf("API: %s\nFile: %s\n%s", rule.Pattern, filepath.Base(diffPath), diffHint)
 	w.notifyAsync(rule.Pattern+":diff", "⚠️ API Diff Detected!", toastMsg)
 
