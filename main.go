@@ -1084,28 +1084,89 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 	}
 }
 
-// mergeRules gộp danh sách rule (ưu tiên CLI inline ghi đè file) và sắp xếp
-// theo độ dài pattern giảm dần để pattern cụ thể hơn được kiểm tra trước.
+// + Hàm mergeRules gộp danh sách rule (ưu tiên CLI inline ghi đè file) và sắp xếp theo độ dài pattern giảm dần để pattern cụ thể hơn được kiểm tra trước
+// - fileRules: danh sách rule đọc từ rules.json
+// - inlineRules: danh sách rule truyền nhanh qua cờ -watch
+// - Trả về: []Rule đã gộp, không trùng Pattern và đã sắp xếp
+
+// Giả sử:
+
+// fileRules:
+// Pattern: "/api/users" → OutputPath: "out/file_users.json"
+// Pattern: "/api/orders" → OutputPath: "out/orders.json"
+// inlineRules:
+// Pattern: "/api/users" → OutputPath: "out/cli_users.json" (trùng với file)
+// Pattern: "/api/users/detail" → OutputPath: "out/detail.json"
+// Pattern: "/api/assets" → OutputPath: "out/assets.json" (cùng độ dài 11 ký tự với "/api/orders")
+
+// + Bước 1 — Đổ vào byPattern:
+// - Đổ fileRules: có "/api/users" (file_users.json) và "/api/orders".
+// - Đổ inlineRules:
+// 		- "/api/users" bị ghi đè thành out/cli_users.json.
+// 		- Thêm mới "/api/users/detail" và "/api/assets".
+// Tổng cộng còn 4 rule (không còn trùng).
+
+// + Bước 2 — Đổ ra slice merged:
+// - Có 4 phần tử nhưng thứ tự lúc này là ngẫu nhiên.
+
+// + Bước 3 — sort.Slice sắp xếp:
+// Thứ tự kết quả	Pattern				    Độ dài		Lý do đứng vị trí này
+// 1				"/api/users/detail"		17			Dài nhất → đứng đầu
+// 2				"/api/assets"			11			Cùng dài 11 với "/api/orders", nhưng "a" < "o"
+// 3				"/api/orders"			11			Cùng dài 11, đứng sau "/api/assets"
+// 4				"/api/users"			10			Ngắn nhất → đứng cuối (giữ OutputPath: "out/cli_users.json" từ CLI)
 func mergeRules(fileRules, inlineRules []Rule) []Rule {
+	// - Bước 1: Gộp & khử trùng bằng map
+	// - Tạo map lấy r.Pattern làm key, xin sẵn sức chứa tối đa để giảm số lần cấp phát lại bộ nhớ
 	byPattern := make(map[string]Rule, len(fileRules)+len(inlineRules))
+
+	// - Đổ fileRules vào trước, đổ inlineRules vào sau
+	// - Pattern chỉ có ở 1 bên → giữ nguyên.
+	// - Pattern trùng ở cả 2 bên → giá trị từ inlineRules ghi đè giá trị từ fileRules (CLI ưu tiên cao hơn file)
 	for _, r := range fileRules {
 		byPattern[r.Pattern] = r
 	}
+
 	for _, r := range inlineRules {
 		byPattern[r.Pattern] = r
 	}
+
+	// - Bước 2: Chuyển từ map sang slice
+	// - map trong Go không có thứ tự (mỗi lần duyệt ra một thứ tự ngẫu nhiên) và không sort được, nên phải đổ ra slice merged
+	// - 0 là độ dài ban đầu (len = 0)
+	// - len(byPattern) là sức chứa (cap), để vòng append không phải mở rộng mảng nhiều lần
+	// - (Nếu quên số 0 mà viết make([]Rule, len(byPattern)) thì slice sẽ bị chèn sẵn N Rule rỗng ở đầu rồi mới append thêm vào cuối.)
+	// - Thường dùng cho bài toán chuyển toàn bộ value của map thành slice (tương đương Object.values(obj) trong JS)
+	// - Dùng khi bạn cần sort, trả về dạng danh sách []T, hoặc duyệt theo thứ tự cố định (vì map không có thứ tự)
+
+	// + ===== Cặp công thức hay gặp nhất =====
+	// - Lấy hết value (Object.values):
+	// out := make([]V, 0, len(m))
+	// for _, v := range m {
+	//     out = append(out, v)
+	// }
+
+	// - Lấy hết key (Object.keys):
+	// keys := make([]K, 0, len(m))
+	// for k := range m {
+	//     keys = append(keys, k)
+	// }
 
 	merged := make([]Rule, 0, len(byPattern))
 	for _, r := range byPattern {
 		merged = append(merged, r)
 	}
 
+	// - Hàm callback func(i, j int) bool trả true nghĩa là phần tử i đứng trước phần tử j
+	// 1) Tiêu chí chính (độ dài giảm dần): len(i) > len(j) → pattern dài hơn (cụ thể hơn, vd "/api/users/detail") luôn đứng trước pattern ngắn hơn (vd "/api/users")
+	// 2) Tiêu chí phụ (cùng độ dài → alphabet tăng dần A→Z): merged[i].Pattern < merged[j].Pattern → dùng để chốt thứ tự khi 2 pattern dài bằng nhau, đảm bảo kết quả luôn cố định (deterministic) qua mọi lần chạy dù bước 2 duyệt map theo thứ tự ngẫu nhiên
 	sort.Slice(merged, func(i, j int) bool {
 		if len(merged[i].Pattern) != len(merged[j].Pattern) {
 			return len(merged[i].Pattern) > len(merged[j].Pattern)
 		}
 		return merged[i].Pattern < merged[j].Pattern
 	})
+
 	return merged
 }
 
