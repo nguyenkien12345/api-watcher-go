@@ -112,7 +112,7 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 				return fmt.Errorf("không thể đọc file cấu hình %q: %w", w.cfg.RulesPath, err)
 			}
 
-			// - Nếu file rules.json không tồn tại nhừng user có truyền -watch → bỏ qua file, xuống phần dùng -watch
+			// - Nếu file rules.json không tồn tại nhưng user có truyền -watch → bỏ qua file, xuống phần dùng -watch
 		} 
 		// - Khi file tồn tại (else)
 		else {
