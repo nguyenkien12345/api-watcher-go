@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -897,35 +898,53 @@ func buildDiffPath(targetPath string) string {
 	return strings.TrimSuffix(targetPath, ext) + "_diff" + ext
 }
 
-// + Hàm parseRulesJSON hỗ trợ cả định dạng chuỗi đơn giản {"/api": "./out.json"}
-// lẫn định dạng object nâng cao {"/api": {"output": "./out.json", "methods": ["GET"], "ignore_keys": ["timestamp"]}}.
+// + Hàm parseRulesJSON hỗ trợ cả định dạng chuỗi đơn giản {"/api": "./out.json"} lẫn định dạng object nâng cao {"/api": {"output": "./out.json", "methods": ["GET"], "ignore_keys": ["timestamp"]}}
 func parseRulesJSON(raw []byte, cfg Config) ([]Rule, error) {
+	// - Tại sao dùng json.RawMessage mà không dùng thẳng map[string]string hay map[string]RuleConfigJSON
+	// - json.RawMessage: chỉ tách lớp key ở ngoài, giữ nguyên từng value ở dạng JSON thô để vòng lặp bên dưới tự thử parse từng kiểu
+
+	// - json.Unmarshal chính là JSON.parse() của Go: nó đọc dữ liệu JSON thô ([]byte) rồi đổ dữ liệu vào một biến Go (struct, map, string...)
+	// - Ngược lại của json.Unmarshal là json.Marshal — tương đương JSON.stringify()
 	var rawMap map[string]json.RawMessage
+
+	// - Tham số 1 (rawBytes): chuỗi JSON dạng []byte
+	// - Tham số 2 (&rawMa): bắt buộc có dấu & (con trỏ). Go không trả kết quả qua return mà ghi thẳng vào biến gốc; thiếu & là truyền bản copy nên Unmarshal báo lỗi ngay
 	if err := json.Unmarshal(raw, &rawMap); err != nil {
 		return nil, err
 	}
 
 	var rules []Rule
+	// Duyệt từng pattern và bỏ qua key rỗng
 	for pattern, msg := range rawMap {
+		// Nếu trong JSON có key rỗng "" hoặc toàn khoảng trắng "   " → bỏ qua
 		pattern = strings.TrimSpace(pattern)
 		if pattern == "" {
 			continue
 		}
 
-		// Thử parse kiểu chuỗi đơn giản trước
+		// - Thử parse kiểu chuỗi đơn giản trước
 		var simpleTarget string
+		// - Nếu msg là chuỗi (vd "./out/users.json" hoặc "") → Unmarshal thành công → tạo Rule
+		// - Nếu msg là object {...} → Unmarshal vào string sẽ báo lỗi → đi tiếp xuống bước dưới
+		// - Nếu msg là chuỗi JSON hợp lệ thì bóc nội dung chuỗi đó đổ vào simpleTarget, không phải thì báo lỗi
 		if err := json.Unmarshal(msg, &simpleTarget); err == nil {
 			rules = append(rules, buildRule(pattern, simpleTarget, nil, cfg.IgnoreKeys, cfg.OutputDir))
 			continue
 		}
 
-		// Nếu không phải chuỗi, parse kiểu object nâng cao
+		// - Nếu không phải chuỗi, parse kiểu object nâng cao
 		var adv RuleConfigJSON
+
+		// - Nếu msg không phải object hợp lệ (vd user viết nhầm số 123 hoặc mảng ["GET"]) → dừng và trả về lỗi
 		if err := json.Unmarshal(msg, &adv); err != nil {
 			return nil, fmt.Errorf("rule %q không hợp lệ: %w", pattern, err)
 		}
-		combinedIgnore := append([]string{}, cfg.IgnoreKeys...)
-		combinedIgnore = append(combinedIgnore, adv.IgnoreKeys...)
+
+		// - Nối 2 slice: cfg.IgnoreKeys (key bỏ qua chung từ CLI -ignore-keys) + adv.IgnoreKeys (key bỏ qua riêng của rule này trong rules.json)
+		// - slices.Concat luôn cấp phát một slice mới độc lập (trả về nil nếu cả 2 đều rỗng) → không làm thay đổi cfg.IgnoreKeys gốc, tránh các rule sau bị dính nhầm key của rule này
+		combinedIgnore := slices.Concat(cfg.IgnoreKeys, adv.IgnoreKeys)
+
+		// - Đẩy Rule vừa tạo vào cuối slice rules và gán lại vào rule (vì append có thể trả về slice mới khi vượt sức chứa)
 		rules = append(rules, buildRule(pattern, adv.Output, adv.Methods, combinedIgnore, cfg.OutputDir))
 	}
 	return rules, nil
