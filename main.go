@@ -92,45 +92,79 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 	return w, nil
 }
 
-// + Hàm reloadRulesIfNeeded tự động nạp lại rules.json nếu file có thay đổi (Hot-Reload)
-// và kết hợp với các rule truyền động qua tham số dòng lệnh (-watch).
+// + Hàm reloadRulesIfNeeded tự động nạp lại rules.json nếu file có thay đổi (Hot-Reload) và kết hợp với các rule truyền động qua tham số dòng lệnh (-watch)
+// - force = true: gọi lúc khởi động trong NewWatcher → ép nạp bằng được
+// - force = false: gọi trong matchRules mỗi khi có request tới → chỉ nạp lại khi file rules.json mới được sửa
 func (w *Watcher) reloadRulesIfNeeded(force bool) error {
+	// - fileModTime: lưu thời điểm chỉnh sửa gần nhất của file rules.json (dùng để kiểm tra file có đổi không và lưu lại vào w.rulesModTime)
 	var fileModTime time.Time
+	// - fileRules: lưu danh sách rule đọc được từ file rules.json (trước khi gộp với -watch)
 	var fileRules []Rule
 
+	// - w.cfg.RulesPath là đường dẫn tới file cấu hình rules (mặc định là "rules.json", hoặc giá trị user truyền qua cờ -rules)
+	// - Kiểm tra: "có chỉ định đường dẫn file rules không?". Nếu để rỗng "" thì bỏ qua bước đọc file
 	if w.cfg.RulesPath != "" {
+		// - os.Stat: chỉ hỏi hệ điều hành thông tin file (tồn tại không, sửa lúc nào) — chưa đọc nội dung file
 		info, err := os.Stat(w.cfg.RulesPath)
 		if err != nil {
+			// - Lỗi không phải không tồn tại (vd mất quyền đọc), hoặc file không tồn tại mà user cũng không truyền -watch (InlineRules == "")
 			if !os.IsNotExist(err) || w.cfg.InlineRules == "" {
 				return fmt.Errorf("không thể đọc file cấu hình %q: %w", w.cfg.RulesPath, err)
 			}
-		} else {
+
+			// - Nếu file rules.json không tồn tại nhừng user có truyền -watch → bỏ qua file, xuống phần dùng -watch
+		} 
+		// - Khi file tồn tại (else)
+		else {
+			// - info: thông tin metadata của file rules.json vừa lấy từ os.Stat(...)
+			// - .ModTime() (Modification Time): lấy mốc thời gian chỉnh sửa/lưu gần nhất của file đó (vd 2026-12-06 00:05:12 +0700)
+			// => Dòng này lưu mốc thời gian đó vào fileModTime để đem so với lần nạp trước (w.rulesModTime), kiểm tra xem bạn có vừa sửa và lưu (Ctrl+S) file rules.json hay không
 			fileModTime = info.ModTime()
+			
+			// - w.rulesMu là ổ khóa dùng chung cho cả cặp w.rules và w.rulesModTime:
+			// - Hai biến này luôn đi đôi và được cập nhật cùng lúc ở cuối hàm
+			// - Hình dung: w.rules và w.rulesModTime là 2 món đồ trong cùng 1 cái tủ, còn w.rulesMu là ổ khóa của cái tủ. Muốn lấy đồ ra xem thì bạn khóa/mở ổ khóa tủ (w.rulesMu), chứ không vặn khóa trực tiếp lên món đồ (w.rulesModTime)
+
+			// - Chỉ giữ khóa đúng 1 dòng đọc w.rulesModTime (không giữ khóa trong lúc đọc file/parse JSON)
+			// - Cực kỳ quan trọng: phía dưới hàm sẽ gọi w.rulesMu.Lock() (khóa ghi). Nếu dùng defer w.rulesMu.RUnlock(), chính goroutine này vẫn đang ôm RLock mà đi xin Lock() → deadlock (treo vĩnh viễn)!
 			w.rulesMu.RLock()
+
+            // - fileModTime.After(w.rulesModTime): Kiểm tra thời điểm sửa file có mới hơn lần nạp gần nhất không
+			// - Nếu force == false và file chưa đổi
 			unchanged := !force && !fileModTime.After(w.rulesModTime)
 			w.rulesMu.RUnlock()
+
 			if unchanged {
 				return nil
 			}
 
+			// - Nếu bạn đang sửa rules.json dở dang bị sai cú pháp JSON → hàm trả lỗi ngay ở đây, w.rules cũ chưa hề bị đụng tới, nên proxy vẫn tiếp tục chạy bằng bộ rule cũ
+			// - Đọc toàn bộ nội dung file rules.json vào raw ([]byte)
 			raw, err := os.ReadFile(w.cfg.RulesPath)
 			if err != nil {
 				return fmt.Errorf("lỗi đọc %q: %w", w.cfg.RulesPath, err)
 			}
+			// - Giải mã JSON raw thành []Rule (parsed)
 			parsed, err := parseRulesJSON(raw, w.cfg)
 			if err != nil {
 				return fmt.Errorf("lỗi cú pháp trong %q: %w", w.cfg.RulesPath, err)
 			}
+
+			// - Lưu danh sách rule vừa parse ra biến ngoài if để đem xuống gộp với -watch
 			fileRules = parsed
 		}
 	}
 
+	// - Gộp fileRules + inlineRules (CLI ưu tiên ghi đè file, sắp xếp theo độ dài pattern giảm dần)
 	inlineRules := parseInlineRules(w.cfg.InlineRules, w.cfg)
 	merged := mergeRules(fileRules, inlineRules)
+	// - Nếu gộp xong vẫn 0 rule (vd rules.json là {} và không có -watch)
 	if len(merged) == 0 {
 		return errors.New("không có rule hợp lệ nào được cấu hình (kiểm tra rules.json hoặc cờ -watch)")
 	}
 
+	// - Mọi việc nặng (đọc đĩa, parse JSON, sort) đều làm xong ở ngoài khóa; vào trong Lock() chỉ làm đúng 2 phép gán con trỏ cực nhanh
+	// - Đảm bảo khi hàng chục request đang RLock() đọc w.rules trong matchRules, không ai bị đọc dính dữ liệu đang ghi dở
 	w.rulesMu.Lock()
 	w.rules = merged
 	w.rulesModTime = fileModTime
@@ -139,6 +173,7 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 	if !force {
 		log.Printf("🔄 Đã tự động cập nhật lại cấu hình (%d API rules)", len(merged))
 	}
+
 	return nil
 }
 
