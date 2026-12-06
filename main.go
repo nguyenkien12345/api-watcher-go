@@ -476,18 +476,15 @@ func isTrackableMethod(method string) bool {
 	}
 }
 
-// + Hàm này là người gác cổng. Mỗi response từ server về đều qua đây trước, và chỉ response nào trả true mới được tiếp tục đọc body, giải nén, so sánh.
-// + Hai tham số do goproxy truyền vào:
-// - resp *http.Response: response từ server (status, header, body).
-// - ctx *goproxy.ProxyCtx: ngữ cảnh của lượt này. ctx.Req là request gốc trình duyệt đã gửi, cần nó để biết method và URL.
+// + Hàm shouldInspectResponse là người gác cổng. Mỗi response từ server về đều qua đây trước, và chỉ response nào trả true mới được tiếp tục đọc body, giải nén, so sánh. Hai tham số do goproxy truyền vào:
+// - resp *http.Response: response từ server (status, header, body)
+// - ctx *goproxy.ProxyCtx: ngữ cảnh của lượt này. ctx.Req là request gốc trình duyệt đã gửi, cần nó để biết method và URL
 func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
-	// Điều kiện			Khi nào xảy ra																Nếu không kiểm tra
-	// resp == nil			Server sập, mất mạng, timeout. goproxy vẫn gọi hàm này nhưng truyền nil		resp.Body → panic
-	// resp.Body == nil		Response không có body														Đọc body → panic
-	// ctx == nil			Gọi sai cách (hiếm)															ctx.Req → panic
-	// ctx.Req == nil		Ngữ cảnh thiếu request gốc													ctx.Req.Method → panic
-	// ctx.Req.URL == nil	Request thiếu URL															matchRules dùng req.URL.String() → panic
-	// Kết luận: Go không có ?. như JS, nên phải viết dài thế này
+	// resp == nil khi Server sập, mất mạng, timeout. goproxy vẫn gọi hàm này nhưng truyền nil
+	// resp.Body == nil khi	Response không có body
+	// ctx == nil khi gọi sai cách (hiếm)
+	// ctx.Req == nil khi ngữ cảnh thiếu request gốc
+	// ctx.Req.URL == nil khi Request thiếu URL
 	if resp == nil || resp.Body == nil || ctx == nil || ctx.Req == nil || ctx.Req.URL == nil {
 		return false
 	}
@@ -498,7 +495,6 @@ func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
 	}
 
 	// Lọc status code
-	// Bỏ qua các response không mang dữ liệu chuẩn (304 Not Modified, 204 No Content, 4xx, 5xx)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 ||
 		resp.StatusCode == http.StatusNoContent ||
 		resp.StatusCode == http.StatusNotModified {
@@ -742,7 +738,6 @@ func stripIgnoredKeys(v any, ignoreKeys map[string]bool) any {
 }
 
 // + Hàm summarizeJSONDiff nhận JSON cũ và JSON mới (đã parse), trả về một câu tóm tắt ngắn cho biết chỗ nào khác nhau, dùng để hiện trong log và toast
-// + Hai tham số cùng kiểu viết gộp: oldVal, newVal any. Khi nhiều tham số liền nhau cùng kiểu, Go cho viết kiểu một lần ở cuối. Tương đương (oldVal any, newVal any)
 func summarizeJSONDiff(oldVal, newVal any) string {
 	// normalizePayload trả nil cho giá trị khi body không phải JSON (HTML, plain text...). Lúc đó không có cấu trúc để so từng key, nên chỉ báo chung chung
 	if oldVal == nil || newVal == nil {
@@ -751,11 +746,11 @@ func summarizeJSONDiff(oldVal, newVal any) string {
 
 	var diffs []string
 
-	// - diffs là slice nil rỗng, và collectDiffPaths cần append thêm vào nó. Nhớ lại hàm matchRules: append có thể trả về slice mới, nên phải gán lại. Nhưng hàm con không có cách gán lại biến của hàm cha, trừ khi nhận con trỏ tới biến đó
+	// - collectDiffPaths cần append thêm vào diffs. append có thể trả về slice mới, nên phải gán lại. Nhưng hàm con không có cách gán lại biến của hàm cha, trừ khi nhận con trỏ tới biến đó
 	// - &diffs địa chỉ của biến diffs (kiểu *[]string)
 	// - Bên trong hàm con sẽ ghi *out = append(*out, path): "mở ngăn tủ lấy slice, append, rồi cất lại vào đúng ngăn đó". Nhờ vậy hàm cha thấy diffs đã được thêm phần tử
-	// - "$": điểm bắt đầu của đường dẫn, theo quy ước JSONPath ($ là gốc). Các tầng sâu hơn sẽ nối thêm: $.user.name, $.items[2].
-	// - 3: tối đa ghi 3 khác biệt, để toast không dài lê thê.
+	// - "$": điểm bắt đầu của đường dẫn, theo quy ước JSONPath ($ là gốc). Các tầng sâu hơn sẽ nối thêm: $.user.name, $.items[2]
+	// - 3: tối đa ghi 3 khác biệt, để toast không dài lê thê
 	collectDiffPaths("$", oldVal, newVal, &diffs, 3)
 
 	if len(diffs) == 0 {
