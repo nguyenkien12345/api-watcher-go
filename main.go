@@ -1293,17 +1293,17 @@ func parseFlags() Config {
 
 func main() {
 	// + Bước 1: Khởi tạo cấu hình & Watcher
+	// - Đọc tham số CLI (parseFlags)
 	cfg := parseFlags()
 
 	// - log.Fatalf in log xong là thoát chương trình ngay lập tức, không chạy tiếp xuống dưới
 	// - log.Fatalf(...)  ==  log.Printf(...) + os.Exit(1)
 
-	// So sánh nhanh 2 hàm cho dễ nhớ:
 	// Hàm								Làm gì						Sau khi gọi
 	// log.Printf / log.Println			Chỉ in log					Chạy tiếp bình thường
 	// log.Fatalf (Fatal = chí mạng)	In log + gọi os.Exit(1)		Dừng hẳn chương trình ngay (không chạy tiếp, cũng không chạy defer)
 
-	// - Đọc tham số CLI (parseFlags), đảm bảo có file ca.crt (ensureCACert)
+	// - Đảm bảo có file ca.crt (ensureCACert)
 	if err := ensureCACert(cfg.CAFile); err != nil {
 		log.Fatalf("❌ Không thể khởi tạo chứng chỉ CA (%s): %v", cfg.CAFile, err)
 	}
@@ -1318,6 +1318,8 @@ func main() {
 	proxy := goproxy.NewProxyHttpServer()
 
 	// - Tắt log ồn ào mặc định của goproxy
+	// - Khi proxy.Verbose = true: mỗi khi trình duyệt tải 1 trang web (hàng chục/hàng trăm request ảnh, CSS, JS, API...), goproxy sẽ tự động xả hàng loạt dòng log nội bộ ra terminal
+	// - Khi proxy.Verbose = false: tắt hết các dòng INFO đó → terminal sạch sẽ, chỉ hiện đúng các log quan trọng của tool ([ORIGIN], [OK], [DIFF!])
 	proxy.Verbose = false
 
 	// - Về cách gọi .OnRequest().Xxx(...)
@@ -1333,9 +1335,6 @@ func main() {
 	// + Bước 3: Bọc vào http.Server
 	// - Cho http.Server lắng nghe ở cfg.Addr (mặc định 127.0.0.1:8888) và chuyển toàn bộ request vào proxy
 	// - ReadHeaderTimeout: 15s: ngắt các kết nối gửi header quá chậm/treo mãi (tránh giữ kết nối rác)
-	// - Hai option nhỏ có thể thêm nếu muốn gọn gàng hơn:
-	// - IdleTimeout: 60 * time.Second: Tự đóng các kết nối Keep-Alive đang rảnh rỗi không có traffic sau 60s → tránh trình duyệt mở nhiều tab để lại hàng loạt kết nối ngâm RAM
-	// - ErrorLog: log.New(io.Discard, "", 0): Ẩn các dòng lỗi lặt vặt do net/http tự in (như TLS handshake error khi trình duyệt đóng tab giữa chừng), giúp terminal chỉ còn log sạch của tool
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           proxy,
@@ -1353,12 +1352,14 @@ func main() {
 	// - Bắt buộc về cú pháp: nếu đã hứng biến stop mà không gọi thì Go báo lỗi compile (declared and not used)
 	defer stop()
 
+	// - Ngay khi main() chạy tới dòng go func() { ... }() thì Go lập tức tạo goroutine mới và đưa vào chạy ngay (thường chỉ sau vài micro-giây). Cùng lúc đó, main() không chờ mà trượt thẳng xuống <-ctx.Done() đứng canh Ctrl+C 
+	// - Dùng go func() khi việc đó tốn thời gian (hoặc chạy mãi không dừng) và luồng hiện tại không cần chờ nó xong để làm bước tiếp theo
 	go func() {
 		// + Đoạn này bắt buộc phải bọc trong go func() { ... }() để tách ra 2 luồng chạy song song:
-		// - Luồng phụ (go func): chạy srv.ListenAndServe() để nhận và xử lý traffic proxy.
+		// - Luồng phụ (go func): chạy srv.ListenAndServe() để nhận và xử lý traffic proxy
 		// - Luồng chính (main): không bị kẹt, chạy thẳng xuống <-ctx.Done() để canh Ctrl+C → khi bạn bấm Ctrl+C, luồng chính gọi srv.Shutdown() để đóng luồng phụ an toàn rồi mới thoát
 
-		// - Nếu gọi trực tiếp (KHÔNG có go func())
+		// - Nếu gọi trực tiếp (KHÔNG có go func()) thì sẽ như sau:
 		// - main() chạy tới srv.ListenAndServe() ──► ĐỨNG KẸT MÃI Ở ĐÂY!
         // - ✗ Không bao giờ chạy xuống <-ctx.Done()
         // - ✗ Không bao giờ chạy xuống srv.Shutdown()
@@ -1366,7 +1367,7 @@ func main() {
 
 		log.Printf("🚀 API Watcher đang chạy tại http://%s (Theo dõi %d API rules)...", cfg.Addr, len(watcher.rules))
 		// - Chạy srv.ListenAndServe() trong go func() (goroutine riêng) vì hàm này bị block vĩnh viễn cho tới khi server tắt
-		// !errors.Is(err, http.ErrServerClosed): khi ta chủ động tắt server bằng srv.Shutdown, ListenAndServe luôn trả về http.ErrServerClosed — bỏ qua lỗi này để không báo lỗi giả
+		// - !errors.Is(err, http.ErrServerClosed): khi ta chủ động tắt server bằng srv.Shutdown, ListenAndServe luôn trả về http.ErrServerClosed — bỏ qua lỗi này để không báo lỗi giả
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("❌ Lỗi khởi chạy HTTP Proxy Server: %v", err)
 		}
@@ -1377,7 +1378,7 @@ func main() {
 	log.Println("🛑 Đang dừng API Watcher an toàn...")
 
 	// + Bước 5: Tắt server an toàn (Graceful Shutdown)
-	// - Dùng context.Background() làm gốc (KHÔNG dùng ctx ở bước 4, vì ctx đó đã bị huỷ lúc bấm Ctrl+C nên sẽ hết hạn ngay lập tức)
+	// - Dùng context.Background() làm gốc (không dùng ctx ở bước 4, vì ctx đó đã bị huỷ lúc bấm Ctrl+C nên sẽ hết hạn ngay lập tức)
 	// - Cho tối đa 5 giây để các request đang xử lý dở (như đang ghi file diff) hoàn thành gọn gàng trước khi thoát
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	// - Giải phóng bộ đếm timer 5s ngay nếu server tắt xong sớm (tránh giữ timer thừa)
