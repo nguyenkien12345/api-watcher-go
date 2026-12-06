@@ -1292,44 +1292,97 @@ func parseFlags() Config {
 }
 
 func main() {
+	// + Bước 1: Khởi tạo cấu hình & Watcher
 	cfg := parseFlags()
 
+	// - log.Fatalf in log xong là thoát chương trình ngay lập tức, không chạy tiếp xuống dưới
+	// - log.Fatalf(...)  ==  log.Printf(...) + os.Exit(1)
+
+	// So sánh nhanh 2 hàm cho dễ nhớ:
+	// Hàm								Làm gì						Sau khi gọi
+	// log.Printf / log.Println			Chỉ in log					Chạy tiếp bình thường
+	// log.Fatalf (Fatal = chí mạng)	In log + gọi os.Exit(1)		Dừng hẳn chương trình ngay (không chạy tiếp, cũng không chạy defer)
+
+	// - Đọc tham số CLI (parseFlags), đảm bảo có file ca.crt (ensureCACert)
 	if err := ensureCACert(cfg.CAFile); err != nil {
 		log.Fatalf("❌ Không thể khởi tạo chứng chỉ CA (%s): %v", cfg.CAFile, err)
 	}
 
+	// - Khởi tạo Watcher kèm nạp rule lần đầu (NewWatcher)
 	watcher, err := NewWatcher(cfg)
 	if err != nil {
 		log.Fatalf("❌ Khởi tạo Watcher thất bại: %v", err)
 	}
 
+	// + Bước 2: Lắp ráp Proxy (goproxy)
 	proxy := goproxy.NewProxyHttpServer()
+
+	// - Tắt log ồn ào mặc định của goproxy
 	proxy.Verbose = false
+
+	// - Về cách gọi .OnRequest().Xxx(...)
+	// - Có thể gọi nhiều lần: mỗi lần gọi proxy.OnRequest().DoFunc(...) là đăng ký thêm 1 middleware (chạy nối tiếp theo thứ tự đăng ký, giống app.use(...) trong Express, không ghi đè cái trước)
+	// - Tại sao phải viết tách 2 dòng thay vì nối .HandleConnect(...).DoFunc(...)? Vì HandleConnect và DoFunc không trả về gì, nên không nối chuỗi tiếp được
+
+	// - HandleConnect(goproxy.AlwaysMitm): Với mọi kết nối HTTPS (CONNECT), bật MITM (dùng ca.crt) để giải mã và đọc được URL/body bên trong
 	proxy.OnRequest().HandleConnect(goproxy.AlwaysMitm)
+    // - Gắn 2 hook chính: HandleRequest (sửa header trước khi đi ra server) và HandleResponse (đọc body, so sánh Diff, bắn Toast khi nhận về)
 	proxy.OnRequest().DoFunc(watcher.HandleRequest)
 	proxy.OnResponse().DoFunc(watcher.HandleResponse)
 
+	// + Bước 3: Bọc vào http.Server
+	// - Cho http.Server lắng nghe ở cfg.Addr (mặc định 127.0.0.1:8888) và chuyển toàn bộ request vào proxy
+	// - ReadHeaderTimeout: 15s: ngắt các kết nối gửi header quá chậm/treo mãi (tránh giữ kết nối rác)
+	// - Hai option nhỏ có thể thêm nếu muốn gọn gàng hơn:
+	// - IdleTimeout: 60 * time.Second: Tự đóng các kết nối Keep-Alive đang rảnh rỗi không có traffic sau 60s → tránh trình duyệt mở nhiều tab để lại hàng loạt kết nối ngâm RAM
+	// - ErrorLog: log.New(io.Discard, "", 0): Ẩn các dòng lỗi lặt vặt do net/http tự in (như TLS handshake error khi trình duyệt đóng tab giữa chừng), giúp terminal chỉ còn log sạch của tool
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           proxy,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
+	// + Bước 4: Chạy server nền & đứng chờ tín hiệu dừng
+	// - signal.NotifyContext: tạo ctx tự động huỷ khi bạn bấm Ctrl+C (os.Interrupt) hoặc OS gửi SIGTERM
+	// - os.Interrupt (Ctrl+C) hoạt động trên mọi hệ điều hành
+	// - syscall.SIGTERM có tác dụng trên macOS/Linux (lệnh kill <pid>), còn trên Windows tuy không dùng tới nhưng Go vẫn compile bình thường, không lỗi gì
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// - Nên luôn gọi defer stop(), vì 3 lý do ngắn gọn:
+	// - Chống rò rỉ goroutine: signal.NotifyContext chạy 1 goroutine ngầm để nghe tín hiệu hệ điều hành; stop() giúp tắt goroutine đó và giải phóng tài nguyên
+	// - Đúng chuẩn go vet / linter: bỏ qua hàm cancel/stop của context sẽ bị go vet cảnh báo rò rỉ (lostcancel)
+	// - Bắt buộc về cú pháp: nếu đã hứng biến stop mà không gọi thì Go báo lỗi compile (declared and not used)
 	defer stop()
 
 	go func() {
+		// + Đoạn này bắt buộc phải bọc trong go func() { ... }() để tách ra 2 luồng chạy song song:
+		// - Luồng phụ (go func): chạy srv.ListenAndServe() để nhận và xử lý traffic proxy.
+		// - Luồng chính (main): không bị kẹt, chạy thẳng xuống <-ctx.Done() để canh Ctrl+C → khi bạn bấm Ctrl+C, luồng chính gọi srv.Shutdown() để đóng luồng phụ an toàn rồi mới thoát
+
+		// - Nếu gọi trực tiếp (KHÔNG có go func())
+		// - main() chạy tới srv.ListenAndServe() ──► ĐỨNG KẸT MÃI Ở ĐÂY!
+        // - ✗ Không bao giờ chạy xuống <-ctx.Done()
+        // - ✗ Không bao giờ chạy xuống srv.Shutdown()
+		// - Tệ hơn nữa: vì dòng trên bạn đã dùng signal.NotifyContext (chặn hành vi tắt ngay của Ctrl+C), nên khi bấm Ctrl+C, không có ai chạy srv.Shutdown() → bấm Ctrl+C chương trình sẽ treo cứng, không tắt được luôn!
+
 		log.Printf("🚀 API Watcher đang chạy tại http://%s (Theo dõi %d API rules)...", cfg.Addr, len(watcher.rules))
+		// - Chạy srv.ListenAndServe() trong go func() (goroutine riêng) vì hàm này bị block vĩnh viễn cho tới khi server tắt
+		// !errors.Is(err, http.ErrServerClosed): khi ta chủ động tắt server bằng srv.Shutdown, ListenAndServe luôn trả về http.ErrServerClosed — bỏ qua lỗi này để không báo lỗi giả
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("❌ Lỗi khởi chạy HTTP Proxy Server: %v", err)
 		}
 	}()
 
+	// - Đọc từ channel ctx.Done(): block main goroutine tại đây cho tới khi nhận tín hiệu dừng (Ctrl+C / SIGTERM)
 	<-ctx.Done()
 	log.Println("🛑 Đang dừng API Watcher an toàn...")
 
+	// + Bước 5: Tắt server an toàn (Graceful Shutdown)
+	// - Dùng context.Background() làm gốc (KHÔNG dùng ctx ở bước 4, vì ctx đó đã bị huỷ lúc bấm Ctrl+C nên sẽ hết hạn ngay lập tức)
+	// - Cho tối đa 5 giây để các request đang xử lý dở (như đang ghi file diff) hoàn thành gọn gàng trước khi thoát
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// - Giải phóng bộ đếm timer 5s ngay nếu server tắt xong sớm (tránh giữ timer thừa)
 	defer cancel()
+	// - Ngừng nhận kết nối mới và đợi các request cũ chạy xong; nếu quá 5s vẫn chưa xong thì trả lỗi DeadlineExceeded
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("⚠️ Lỗi khi đóng server: %v", err)
 	}
