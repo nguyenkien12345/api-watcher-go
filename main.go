@@ -404,8 +404,6 @@ func (w *Watcher) processRuleMatch(rule Rule, rawBody []byte) error {
 //     => w Watcher (không *): mỗi lần gọi, hàm nhận một bản photo của Watcher
 func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	// + filepath.Clean: chuẩn hoá đường dẫn
-	// VD 1: filepath.Clean("./out/../out//users.json")  // "out/users.json"
-	// VD 2: filepath.Clean("out/users.json")            // "out/users.json"
 	cleanPath := filepath.Clean(targetPath)
 
 	// - Hàm LoadOrStore trả về 2 giá trị:
@@ -434,7 +432,7 @@ func (w *Watcher) getFileLock(targetPath string) *sync.Mutex {
 	return actual.(*sync.Mutex)
 }
 
-// + Hàm notifyAsync gửi Toast Notification bất đồng bộ kèm cơ chế Cooldown chống spam.
+// + Hàm notifyAsync gửi Toast Notification bất đồng bộ kèm cơ chế Cooldown chống spam
 func (w *Watcher) notifyAsync(key, title, message string) {
 	// - Vì sao cần toastMu: lastToasted là map thường, nhiều request (goroutine) cùng đọc/ghi một lúc là crash (concurrent map writes)
 	w.toastMu.Lock()
@@ -442,8 +440,7 @@ func (w *Watcher) notifyAsync(key, title, message string) {
 	// - exists phân biệt "chưa từng bắn thông báo cho key này" với "đã bắn lúc nào đó". Chưa từng thì last là thời gian rỗng, nếu bỏ exists thì phép so sánh thời gian bên dưới sẽ cho kết quả không có ý nghĩa
 	last, exists := w.lastToasted[key]
 
-	// Hai chỗ Unlock() thủ công, không dùng defer. Lý do cố tình không dùng defer: nếu dùng defer Unlock(), khoá sẽ bị giữ đến hết hàm, tức là cả lúc go func() bên dưới chạy.
-	// Viết thủ công để khoá chỉ giữ trong đoạn ngắn cần thiết (đọc và ghi map). Đổi lại, bạn phải nhớ nhả ở mọi nhánh thoát
+	// Hai chỗ Unlock() thủ công, không dùng defer. Lý do cố tình không dùng defer: nếu dùng defer Unlock(), khoá sẽ bị giữ đến hết hàm, tức là cả lúc go func() bên dưới chạy. Viết thủ công để khoá chỉ giữ trong đoạn ngắn cần thiết (đọc và ghi map)
 
 	// - time.Since(last) là "từ last đến giờ đã trôi qua bao lâu" (kiểu time.Duration), so sánh thẳng với cooldown
 	if exists && time.Since(last) < w.cfg.ToastCooldown {
