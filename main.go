@@ -65,9 +65,7 @@ type Watcher struct {
 	// - toastMu là khoá bảo vệ field lastToasted
 	toastMu sync.Mutex
 
-	// - Mỗi lần muốn khởi tạo giá trị của thằng lastToasted thì bắt buộc phải dùng make
-	// - make là bước tạo ra cái map thật để ghi vào được. make(...) là cách phổ biến hơn khi map bắt đầu rỗng
-	// + Vì sao Watcher bắt buộc phải có?
+	// - Mỗi lần muốn khởi tạo giá trị của thằng lastToasted thì bắt buộc phải dùng make. make là bước tạo ra cái map thật để ghi vào được
 	// - notifyAsync ghi vào map này mỗi khi bắn thông báo: w.lastToasted[key] = time.Now() // ghi vào map
 	lastToasted map[string]time.Time
 }
@@ -101,8 +99,7 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 	// - fileRules: lưu danh sách rule đọc được từ file rules.json (trước khi gộp với -watch)
 	var fileRules []Rule
 
-	// - w.cfg.RulesPath là đường dẫn tới file cấu hình rules (mặc định là "rules.json", hoặc giá trị user truyền qua cờ -rules)
-	// - Kiểm tra: "có chỉ định đường dẫn file rules không?". Nếu để rỗng "" thì bỏ qua bước đọc file
+	// - w.cfg.RulesPath là đường dẫn tới file cấu hình rules (mặc định là "rules.json", hoặc giá trị user truyền qua cờ -rules). Nếu để rỗng "" thì bỏ qua bước đọc file
 	if w.cfg.RulesPath != "" {
 		// - os.Stat: chỉ hỏi hệ điều hành thông tin file (tồn tại không, sửa lúc nào) — chưa đọc nội dung file
 		info, err := os.Stat(w.cfg.RulesPath)
@@ -122,7 +119,6 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 			fileModTime = info.ModTime()
 			
 			// - w.rulesMu là ổ khóa dùng chung cho cả cặp w.rules và w.rulesModTime:
-			// - Hai biến này luôn đi đôi và được cập nhật cùng lúc ở cuối hàm
 			// - Hình dung: w.rules và w.rulesModTime là 2 món đồ trong cùng 1 cái tủ, còn w.rulesMu là ổ khóa của cái tủ. Muốn lấy đồ ra xem thì bạn khóa/mở ổ khóa tủ (w.rulesMu), chứ không vặn khóa trực tiếp lên món đồ (w.rulesModTime)
 
 			// - Chỉ giữ khóa đúng 1 dòng đọc w.rulesModTime (không giữ khóa trong lúc đọc file/parse JSON)
@@ -138,12 +134,12 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 				return nil
 			}
 
-			// - Nếu bạn đang sửa rules.json dở dang bị sai cú pháp JSON → hàm trả lỗi ngay ở đây, w.rules cũ chưa hề bị đụng tới, nên proxy vẫn tiếp tục chạy bằng bộ rule cũ
 			// - Đọc toàn bộ nội dung file rules.json vào raw ([]byte)
 			raw, err := os.ReadFile(w.cfg.RulesPath)
 			if err != nil {
 				return fmt.Errorf("lỗi đọc %q: %w", w.cfg.RulesPath, err)
 			}
+
 			// - Giải mã JSON raw thành []Rule (parsed)
 			parsed, err := parseRulesJSON(raw, w.cfg)
 			if err != nil {
@@ -163,8 +159,7 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 		return errors.New("không có rule hợp lệ nào được cấu hình (kiểm tra rules.json hoặc cờ -watch)")
 	}
 
-	// - Mọi việc nặng (đọc đĩa, parse JSON, sort) đều làm xong ở ngoài khóa; vào trong Lock() chỉ làm đúng 2 phép gán con trỏ cực nhanh
-	// - Đảm bảo khi hàng chục request đang RLock() đọc w.rules trong matchRules, không ai bị đọc dính dữ liệu đang ghi dở
+	// - Mọi việc nặng (đọc đĩa, parse JSON, sort) đều làm xong ở ngoài khóa; vào trong Lock() chỉ làm đúng 2 phép gán con trỏ cực nhanh. Đảm bảo khi hàng chục request đang RLock() đọc w.rules trong matchRules, không ai bị đọc dính dữ liệu đang ghi dở
 	w.rulesMu.Lock()
 	w.rules = merged
 	w.rulesModTime = fileModTime
