@@ -1236,8 +1236,7 @@ func main() {
 	// - Đọc tham số CLI (parseFlags)
 	cfg := parseFlags()
 
-	// - log.Fatalf in log xong là thoát chương trình ngay lập tức, không chạy tiếp xuống dưới
-	// - log.Fatalf(...)  ==  log.Printf(...) + os.Exit(1)
+	// - log.Fatalf in log xong là thoát chương trình ngay lập tức, không chạy tiếp xuống dưới. log.Fatalf(...)  ==  log.Printf(...) + os.Exit(1)
 
 	// Hàm								Làm gì						Sau khi gọi
 	// log.Printf / log.Println			Chỉ in log					Chạy tiếp bình thường
@@ -1257,7 +1256,6 @@ func main() {
 	// + Bước 2: Lắp ráp Proxy (goproxy)
 	proxy := goproxy.NewProxyHttpServer()
 
-	// - Tắt log ồn ào mặc định của goproxy
 	// - Khi proxy.Verbose = true: mỗi khi trình duyệt tải 1 trang web (hàng chục/hàng trăm request ảnh, CSS, JS, API...), goproxy sẽ tự động xả hàng loạt dòng log nội bộ ra terminal
 	// - Khi proxy.Verbose = false: tắt hết các dòng INFO đó → terminal sạch sẽ, chỉ hiện đúng các log quan trọng của tool ([ORIGIN], [OK], [DIFF!])
 	proxy.Verbose = false
@@ -1282,14 +1280,10 @@ func main() {
 	}
 
 	// + Bước 4: Chạy server nền & đứng chờ tín hiệu dừng
-	// - signal.NotifyContext: tạo ctx tự động huỷ khi bạn bấm Ctrl+C (os.Interrupt) hoặc OS gửi SIGTERM
-	// - os.Interrupt (Ctrl+C) hoạt động trên mọi hệ điều hành
+	// - signal.NotifyContext: tạo ctx tự động huỷ khi bạn bấm Ctrl+C (os.Interrupt) (hoạt động trên mọi hệ điều hành) hoặc OS gửi SIGTERM
 	// - syscall.SIGTERM có tác dụng trên macOS/Linux (lệnh kill <pid>), còn trên Windows tuy không dùng tới nhưng Go vẫn compile bình thường, không lỗi gì
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	// - Nên luôn gọi defer stop(), vì 3 lý do ngắn gọn:
-	// - Chống rò rỉ goroutine: signal.NotifyContext chạy 1 goroutine ngầm để nghe tín hiệu hệ điều hành; stop() giúp tắt goroutine đó và giải phóng tài nguyên
-	// - Đúng chuẩn go vet / linter: bỏ qua hàm cancel/stop của context sẽ bị go vet cảnh báo rò rỉ (lostcancel)
-	// - Bắt buộc về cú pháp: nếu đã hứng biến stop mà không gọi thì Go báo lỗi compile (declared and not used)
+	// - defer stop(): Chống rò rỉ goroutine: signal.NotifyContext chạy 1 goroutine ngầm để nghe tín hiệu hệ điều hành; stop() giúp tắt goroutine đó và giải phóng tài nguyên
 	defer stop()
 
 	// - Ngay khi main() chạy tới dòng go func() { ... }() thì Go lập tức tạo goroutine mới và đưa vào chạy ngay (thường chỉ sau vài micro-giây). Cùng lúc đó, main() không chờ mà trượt thẳng xuống <-ctx.Done() đứng canh Ctrl+C 
