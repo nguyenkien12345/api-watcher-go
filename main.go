@@ -1110,7 +1110,6 @@ func buildRule(pattern, outputPath string, methods, ignoreKeys []string, default
 // - Trả về: []Rule đã gộp, không trùng Pattern và đã sắp xếp
 
 // Giả sử:
-
 // fileRules:
 // Pattern: "/api/users" → OutputPath: "out/file_users.json"
 // Pattern: "/api/orders" → OutputPath: "out/orders.json"
@@ -1158,19 +1157,6 @@ func mergeRules(fileRules, inlineRules []Rule) []Rule {
 	// - (Nếu quên số 0 mà viết make([]Rule, len(byPattern)) thì slice sẽ bị chèn sẵn N Rule rỗng ở đầu rồi mới append thêm vào cuối.)
 	// - Thường dùng cho bài toán chuyển toàn bộ value của map thành slice (tương đương Object.values(obj) trong JS)
 	// - Dùng khi bạn cần sort, trả về dạng danh sách []T, hoặc duyệt theo thứ tự cố định (vì map không có thứ tự)
-
-	// + ===== Cặp công thức hay gặp nhất =====
-	// - Lấy hết value (Object.values):
-	// out := make([]V, 0, len(m))
-	// for _, v := range m {
-	//     out = append(out, v)
-	// }
-
-	// - Lấy hết key (Object.keys):
-	// keys := make([]K, 0, len(m))
-	// for k := range m {
-	//     keys = append(keys, k)
-	// }
 
 	merged := make([]Rule, 0, len(byPattern))
 	for _, r := range byPattern {
