@@ -734,37 +734,82 @@ func summarizeJSONDiff(oldVal, newVal any) string {
 	return "Thay đổi tại: " + strings.Join(diffs, ", ")
 }
 
+// - path: đường dẫn hiện tại (bắt đầu từ "$" ở summarizeJSONDiff)
+// - a, b any: giá trị bản cũ và bản mới tại vị trí path
+// - out *[]string: con trỏ tới slice kết quả của hàm cha (dùng *out = append(*out, ...) để mọi tầng đệ quy cùng ghi vào 1 slice duy nhất)
+// - maxDiffs: số khác biệt tối đa cần lấy (mặc định 3 để log/toast không bị dài lê thê)
 func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
+	// - Đã gom đủ số khác biệt cần thiết → thoát ngay, không đi sâu thêm
 	if len(*out) >= maxDiffs {
 		return
 	}
+
+	// ===== Tại sao phải viết là *out = append(*out, path) mà không phải viết là out = append(*out, path) =====
+	// - Vì out và *out là 2 kiểu hoàn toàn khác nhau:
+	// - out có kiểu *[]string → là con trỏ (tờ giấy ghi địa chỉ ngăn tủ)
+	// - *out có kiểu []string → là slice thật nằm bên trong ngăn tủ đó
+	// - Mà append(*out, path) trả về kiểu []string (một slice):
+	// - ❌ out = append(*out, path) → lỗi compile ngay vì đang nhét []string vào biến kiểu *[]string
+	// - ✅ *out = append(*out, path) → đúng kiểu ([]string gán vào []string)
+
+	// ===== Ví dụ =====
+	// + Giả sử biến diffs của hàm cha nằm ở ngăn số 5, và out là tờ giấy ghi "ngăn 5":
+	// *out = append(*out, path)
+	// ↑           ↑
+	// │           └─ 1. Mở Ngăn 5 lấy slice ra, thêm path vào → được slice mới
+	// └─ 2. Cất slice mới đó NGƯỢC LẠI vào Ngăn 5
+	// => Nhờ dấu * ở vế trái, biến diffs gốc ở hàm cha (summarizeJSONDiff) mới thực sự được cập nhật
+
 	switch va := a.(type) {
+	// Case 1: a là JSON Object (case map[string]any)
 	case map[string]any:
 		vb, ok := b.(map[string]any)
+		// - a là object {...} nhưng b không phải object (vd b là null, mảng hoặc chuỗi) → báo khác ngay tại path và dừng nhánh này
 		if !ok {
+			// - Ví dụ tại path = "$.user":
+			// - Bản cũ a: {"name": "An"} (object)
+			// - Bản mới b: null (không phải object → ok == false)
+
+			// - Nếu chỉ return (không append): hàm bỏ qua luôn $.user như thể không có gì thay đổi → mất thông tin diff (toast không báo $.user)
+			// - append: ghi nhận "$.user" vào danh sách khác biệt để hiện lên log/toast (Thay đổi tại: $.user)
 			*out = append(*out, path)
 			return
 		}
+
+		// - Gom hợp nhất toàn bộ key của va và vb rồi sắp xếp
 		keys := make([]string, 0, len(va)+len(vb))
+		// - seen là Set đánh dấu các key đã đưa vào keys (để tránh thêm trùng key xuất hiện ở cả va và vb)
 		seen := make(map[string]bool)
+		// - Đưa toàn bộ key của object cũ (va) vào keys và đánh dấu đã thấy
 		for k := range va {
 			keys = append(keys, k)
 			seen[k] = true
 		}
+
+		// - Đưa thêm các key chỉ có ở object mới (vb) mà chưa thấy ở va
 		for k := range vb {
 			if !seen[k] {
 				keys = append(keys, k)
 			}
 		}
+
+		// - sort.Strings(keys): sắp xếp key theo alphabet A→Z. Lý do: map trong Go duyệt theo thứ tự ngẫu nhiên; sort trước giúp kết quả luôn ổn định giữa mọi lần chạy
 		sort.Strings(keys)
 
 		for _, k := range keys {
 			if len(*out) >= maxDiffs {
 				return
 			}
+			// - subPath: nối thêm .key (vd "$" → "$.user"). Ghép đường dẫn con cho key k đang xét (vd path = "$.user", k = "age" → subPath = "$.user.age")
 			subPath := path + "." + k
+			// - Lấy giá trị của key k từ object cũ (va) và object mới (vb), kèm cờ bool báo key có tồn tại hay không
 			valA, inA := va[k]
 			valB, inB := vb[k]
+			// - !inA || !inB: key bị xoá (có ở a, mất ở b) hoặc thêm mới (không có ở a, mới xuất hiện ở b) → ghi subPath vào *out rồi continue
+			// - Tại sao phải lấy thêm inA, inB? Để phân biệt 2 trường hợp mà val đều bằng nil
+			// - VD: 
+			// - {"email": null} → val = nil, in = true (key có tồn tại, giá trị là null)
+			// - {} → val = nil, in = false (key không tồn tại)
 			if !inA || !inB {
 				*out = append(*out, subPath)
 				continue
@@ -772,12 +817,37 @@ func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
 			collectDiffPaths(subPath, valA, valB, out, maxDiffs)
 		}
 
+	// Case 2: a là JSON Array (case []any). Nó chỉ có 3 tình huống có thể xảy ra:
+	// ===== Tình huống 1: Bản mới b không còn là mảng nữa (!ok) =====
+	// - a = [10, 20] (mảng dài 2)
+	// - b = null (không phải mảng → ok = false, lenSlice(b) = 0)
+	// => Vào nhánh if → ghi "$.items (len 2->0)" vào *out → return dừng luôn
+
+	// ===== Tình huống 2: Cả hai là mảng, nhưng khác độ dài (len(va) != len(vb)) =====
+	// - a = [10, 20] (dài 2)
+	// - b = [10, 20, 30] (dài 3)
+	// => Vào nhánh if → ghi "$.items (len 2->3)" vào *out → return dừng luôn (khỏi so từng phần tử vì độ dài đã lệch)
+
+	// ===== Tình huống 3: Cả hai là mảng và cùng độ dài → chạy xuống vòng for =====
+	// - a = [{"price": 100}, {"price": 200}]
+	// - b = [{"price": 100}, {"price": 999}]
+	// - Vòng for i := range va ghép từng cặp phần tử cùng vị trí rồi gọi lại chính collectDiffPaths với đường dẫn có gắn [i]:
+
+	// 1) i = 0: gọi collectDiffPaths("$.items[0]", {"price": 100}, {"price": 100}, ...)
+	// → đi vào nhánh map → price giống nhau → không ghi gì
+
+	// 2) i = 1: gọi collectDiffPaths("$.items[1]", {"price": 200}, {"price": 999}, ...)
+	// → đi vào nhánh map → so key price ("$.items[1].price") → 200 != 999 → ghi "$.items[1].price" vào *out
+	
+	// => Dòng if len(*out) >= maxDiffs { return } trong vòng for chỉ để dừng sớm: nếu mảng dài 1000 phần tử mà mới tới i = 5 đã tìm đủ 3 khác biệt thì thoát ngay, không duyệt 995 phần tử còn lại 
 	case []any:
 		vb, ok := b.([]any)
+		// - Nếu b không phải mảng hoặc 2 mảng khác độ dài → ghi luôn dạng $.items (len 2->3) rồi dừng nhánh này (dùng lenSlice(b) để trả về 0 an toàn nếu b không phải mảng)
 		if !ok || len(va) != len(vb) {
 			*out = append(*out, fmt.Sprintf("%s (len %d->%d)", path, len(va), lenSlice(b)))
 			return
 		}
+		// - Nếu cùng là mảng và cùng độ dài → duyệt từng chỉ số i, gọi đệ quy với đường dẫn $.items[0], $.items[1]...
 		for i := range va {
 			if len(*out) >= maxDiffs {
 				return
@@ -785,7 +855,10 @@ func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
 			collectDiffPaths(fmt.Sprintf("%s[%d]", path, i), va[i], vb[i], out, maxDiffs)
 		}
 
+	// Case mặc định: Giá trị nguyên thủy (default: string, number, bool, nil)
 	default:
+		// - Vì sao không viết thẳng a != b cho nhanh? Vì a và b có kiểu any. Trong Go, nếu lỡ một bên là map hoặc slice (ví dụ a = nil rơi vào nhánh default, còn b = []any{1, 2}), viết a != b sẽ panic (crash) ngay lúc chạy. Ép sang string bằng fmt.Sprintf("%v", ...) giúp so sánh an toàn mọi kiểu mà không bao giờ crash
+		// - Ép cả hai sang chuỗi %v để so sánh; nếu khác thì ghi path vào *out. Nhánh này cũng là điều kiện dừng của đệ quy (và tự bắt luôn trường hợp a là giá trị đơn như nil/123 còn b là object/mảng)
 		if fmt.Sprintf("%v", a) != fmt.Sprintf("%v", b) {
 			*out = append(*out, path)
 		}
