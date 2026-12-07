@@ -498,9 +498,7 @@ func shouldInspectResponse(resp *http.Response, ctx *goproxy.ProxyCtx) bool {
 // + Hàm extractResponseBody đọc an toàn toàn bộ stream với giới hạn dung lượng, khôi phục nguyên trạng resp.Body cho trình duyệt và giải nén gzip/deflate nếu có
 func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	// Vòi nước (resp.Body) ──► hứng hết vào xô	──► rawBytes
-	//                                               │
 	//                         ┌─────────────────────┴───────────┐
-	//                         ▼                                  ▼
 	//           Lắp vòi mới từ xô cho trình duyệt     Proxy dùng xô để so sánh
 	//           (resp.Body = NopCloser(...))
 
@@ -516,9 +514,7 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 
 	// - io.ReadAll: đọc hết luồng vào []byte
 	// - io.LimitReader(..., maxBytes+1): van chặn, chỉ cho chảy tối đa maxBytes+1 byte. Server trả file 2GB thì proxy cũng chỉ hứng chừng đó, không tràn RAM
-	// - Vì sao +1? Để phát hiện vượt giới hạn. Giả sử maxBytes = 10:
-	// 		- Đọc ra ≤ 10 byte → body vừa đủ, ổn
-	// 		- Đọc ra đúng 11 byte → chắc chắn body dài hơn 10 (nếu chỉ cho đọc 10 thì không phân biệt được "vừa đúng 10" với "còn nữa")
+	// - Vì sao +1? Để phát hiện vượt giới hạn. Giả sử maxBytes = 10: Đọc ra đúng 11 byte → chắc chắn body dài hơn 10 (nếu chỉ cho đọc 10 thì không phân biệt được "vừa đúng 10" với "còn nữa")
 	rawBytes, err := io.ReadAll(io.LimitReader(origBody, maxBytes+1))
 
 	// Đoạn 2: đọc lỗi giữa chừng
@@ -555,22 +551,20 @@ func extractResponseBody(resp *http.Response, maxBytes int64) ([]byte, error) {
 	// Đoạn 4: Lắp vòi mới từ xô cho trình duyệt. Lưu ý đây là bản nén nguyên gốc (rawBytes), vì trình duyệt tự biết giải nén theo header Content-Encoding
 	resp.Body = io.NopCloser(bytes.NewReader(rawBytes))
 
-	// Đoạn 5: Giải nén để proxy đọc được JSON thật
-	// Header Content-Encoding: Lấy loại nén của body từ header, rồi chuẩn hoá thành chữ thường, không thừa khoảng trắng
+	// Đoạn 5: Giải nén để proxy đọc được JSON thật. Header Content-Encoding: Lấy loại nén của body từ header
 	encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 
 	var reader io.Reader
 
 	// Nhớ HandleRequest đã ép server chỉ dùng gzip/deflate, nên chỉ cần xử lý 2 loại này. Không nén thì trả rawBytes luôn
 	switch encoding {
-	// + Ý nghĩa của đoạn bytes.NewReader(rawBytes): Nó biến []byte (dữ liệu nằm yên) thành một luồng có thể đọc dần (io.Reader).
-	// Nhiều hàm trong Go (gzip.NewReader, io.ReadAll, json.NewDecoder...) chỉ nhận luồng, không nhận thẳng []byte.
-	// + bytes.NewReader là cái "ống nối" để đưa dữ liệu có sẵn vào các hàm đó.
+	// + Ý nghĩa của đoạn bytes.NewReader(rawBytes): Nó biến []byte (dữ liệu nằm yên) thành một luồng có thể đọc dần (io.Reader)
+	// Nhiều hàm trong Go (gzip.NewReader, io.ReadAll, json.NewDecoder...) chỉ nhận luồng, không nhận thẳng []byte. bytes.NewReader là cái "ống nối" để đưa dữ liệu có sẵn vào các hàm đó
 
 	// ===== Ví dụ dễ hình dung: xô nước và vòi =====
-	// - rawBytes là xô nước đã đầy.
-	// - bytes.NewReader(rawBytes) là gắn một cái vòi vào xô. Nước chảy ra từ vòi, vòi nhớ "đã chảy tới đâu".
-	// - Gắn thêm vòi thứ hai vào cùng xô thì được vòi mới, chảy từ đầu, không ảnh hưởng vòi cũ.
+	// - rawBytes là xô nước đã đầy
+	// - bytes.NewReader(rawBytes) là gắn một cái vòi vào xô. Nước chảy ra từ vòi, vòi nhớ "đã chảy tới đâu"
+	// - Gắn thêm vòi thứ hai vào cùng xô thì được vòi mới, chảy từ đầu, không ảnh hưởng vòi cũ
 
 	case "gzip":
 		// - gzip.NewReader: Đọc ngay phần đầu (header) của dữ liệu để xác nhận đúng định dạng gzip. Nếu dữ liệu hỏng hoặc không phải gzip, nó báo lỗi ngay từ bước này
