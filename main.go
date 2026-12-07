@@ -221,31 +221,19 @@ func (w *Watcher) matchRules(req *http.Request) []Rule {
 	return matched
 }
 
-// + Hàm HandleRequest chuẩn hóa header của các request nằm trong diện theo dõi nhằm tránh việc server trả về định dạng nén lạ (Brotli/Zstd) hoặc 304 Not Modified.
-
+// + Hàm HandleRequest chuẩn hóa header của các request nằm trong diện theo dõi nhằm tránh việc server trả về định dạng nén lạ (Brotli/Zstd) hoặc 304 Not Modified
 // + Hàm này là "callback" do goproxy gọi. Chúng ta sẽ không tự gọi hàm này
 // + Mỗi request đi qua proxy, thư viện sẽ gọi HandleRequest. Vì vậy chữ ký hàm phải khớp đúng thứ thư viện yêu cầu (tham số và kiểu trả về)
-
-// + 2 tham số đầu vào req *http.Request, _ *goproxy.ProxyCtx: Đây là 2 thứ goproxy tự đưa cho bạn mỗi khi có một request đi qua. Bạn không tự gọi hàm, nên không tự chọn tham số, thư viện đưa gì thì mình nhận nấy
 // + Hàm này trả về 2 giá trị: *http.Request, *http.Response. Dấu * ở cả hai tham số chứng tỏ cả hai đều là con trỏ: bạn nhận đúng bản gốc, không phải bản copy
-
-// + Vì sao ctx vẫn phải có mặt dù không dùng?
-// + Thư viện quy định hàm xử lý phải nhận đúng 2 tham số theo đúng kiểu. Thiếu một cái là lỗi compile, vì goproxy không nhận hàm có chữ ký khác nên cách đúng là giữ chỗ đó và đặt tên _ để nói: "biết có, cố tình không dùng"
-
-// req *http.Request: Lá thư trình duyệt gửi đi: method, URL, header, body
-// _ *goproxy.ProxyCtx: Cuốn sổ ghi chú của proxy cho lượt này (kèm request gốc, response, dữ liệu tạm...)
+// + Thư viện quy định hàm xử lý phải nhận đúng 2 tham số đầu vào req *http.Request, _ *goproxy.ProxyCtx theo đúng kiểu. Thiếu một cái là lỗi compile, vì goproxy không nhận hàm có chữ ký khác nên cách đúng là giữ chỗ đó và đặt tên _ để nói: "biết có, cố tình không dùng"
+// - req *http.Request: Lá thư trình duyệt gửi đi: method, URL, header, body
+// - _ *goproxy.ProxyCtx: Cuốn sổ ghi chú của proxy cho lượt này (kèm request gốc, response, dữ liệu tạm...)
 func (w *Watcher) HandleRequest(req *http.Request, _ *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 	// Trả về							Ý nghĩa
 	// return req, nil					Cho request (đã sửa hoặc không) đi tiếp tới server
 	// return nil, resp					Chặn lại, trả luôn resp giả về trình duyệt, không gọi server
 
-	// +++ Luồng chạy +++
-	// Request vào
-	// 	├─ method vô dụng (OPTIONS...)?  → cho đi tiếp, không sửa
-	// 	├─ không khớp rule nào?          → cho đi tiếp, không sửa
-	// 	└─ khớp rule 					 → sửa header → cho đi tiếp
-
-	// => Hàm này chỉ muốn sửa chứ không chặn, nên luôn return req, nil. Giống next() trong middleware Express
+	// - Hàm HandleRequest chỉ muốn sửa chứ không chặn, nên luôn return req, nil. Giống next() trong middleware Express
 
 	if !isTrackableMethod(req.Method) {
 		return req, nil
@@ -271,7 +259,7 @@ func (w *Watcher) HandleRequest(req *http.Request, _ *goproxy.ProxyCtx) (*http.R
 	return req, nil
 }
 
-// + Hàm HandleResponse xử lý kết quả trả về từ server, chuẩn hóa dữ liệu và kiểm tra Diff.
+// + Hàm HandleResponse xử lý kết quả trả về từ server, chuẩn hóa dữ liệu và kiểm tra Diff
 func (w *Watcher) HandleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {
 	if !shouldInspectResponse(resp, ctx) {
 		return resp
