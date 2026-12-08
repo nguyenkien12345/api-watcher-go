@@ -1,0 +1,82 @@
+#!/bin/sh
+# ==============================================================================
+# Git pre-commit hook: kiểm tra + tự format các file Go trước mỗi lần commit
+# ==============================================================================
+# Cách bật hook (mỗi máy/mỗi lần clone repo chỉ cần chạy 1 lần):
+#   git config core.hooksPath .githooks
+#
+# Hook làm gì?
+#   - Code sai cú pháp            → chặn commit
+#   - Code đúng nhưng chưa format → tự chạy gofmt rồi stage lại
+#   - Sai kiểu/biến chưa khai báo → go vet bắt được → chặn commit
+#
+# Muốn bỏ qua hook trong trường hợp khẩn cấp: git commit --no-verify
+# ==============================================================================
+
+# - set -e: bất kỳ lệnh nào lỗi (exit code khác 0) → dừng hook ngay → Git huỷ commit
+set -e
+
+# - Lấy danh sách file .go đang được stage (sắp được commit)
+# - --diff-filter=ACMR: chỉ lấy file Added (thêm mới), Copied, Modified (sửa), Renamed (đổi tên)
+#   → bỏ qua file bị xoá (D), vì file đã xoá thì không còn gì để kiểm tra
+STAGED_GO=$(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
+
+# - Không có file Go nào được stage → không cần kiểm tra, cho commit luôn
+[ -z "$STAGED_GO" ] && exit 0
+
+echo "🔍 Đang kiểm tra cú pháp và format các file Go đã staged..."
+
+# - Duyệt từng file (IFS= read -r giúp đọc đúng cả tên file có dấu cách)
+# - Lưu ý: vòng while nằm sau dấu | nên chạy trong 1 subshell riêng
+#   → exit 1 bên trong chỉ thoát subshell, nhưng exit code của cả pipeline = exit code của while
+#   → nhờ set -e, hook vẫn dừng và chặn commit đúng như mong muốn
+printf '%s\n' "$STAGED_GO" | while IFS= read -r file; do
+  # 1. Kiểm tra cú pháp trên BẢN ĐÃ STAGE (bản thật sự sẽ được commit)
+  # - git show ":$file": in ra nội dung file trong vùng stage (index), KHÔNG phải file đang mở trong editor
+  # - Tại sao? Nếu dùng git add -p (chỉ stage 1 phần file), bản trên ổ đĩa và bản sẽ commit có thể khác nhau
+  #   → phải kiểm tra đúng bản sẽ commit thì mới chính xác
+  # - gofmt -e: báo TẤT CẢ lỗi cú pháp (in ra stderr để bạn xem), exit code khác 0 nếu có lỗi
+  if ! git show ":$file" | gofmt -e > /dev/null; then
+    echo "❌ Lỗi cú pháp Go trong $file — đã chặn commit!"
+    exit 1
+  fi
+
+  # 2. Kiểm tra bản đã stage đã đúng format chưa
+  # - gofmt -l: in ra tên file nếu file CHƯA đúng format, không in gì nếu đã chuẩn
+  # - Không in gì (chuỗi rỗng) → file đã chuẩn → bỏ qua, xét file tiếp theo
+  # - Không cần xoá khoảng trắng cuối dòng bằng sed: gofmt đã tự xoá (kể cả trong comment),
+  #   đồng thời giữ nguyên nội dung bên trong chuỗi raw `...` → không làm đổi logic code
+  if [ -z "$(git show ":$file" | gofmt -l)" ]; then
+    continue
+  fi
+
+  # 3. File chưa format: chỉ tự format khi file KHÔNG bị stage 1 phần
+  # - git diff --quiet -- "$file": so sánh file trên ổ đĩa với bản đã stage
+  #   + Giống nhau (exit 0) → toàn bộ thay đổi đã được stage → format + git add an toàn
+  #   + Khác nhau (exit 1) → còn phần thay đổi bạn CHƯA muốn commit
+  #     → nếu format rồi git add cả file sẽ commit luôn phần đó → chặn lại, để bạn tự xử lý
+  if ! git diff --quiet -- "$file"; then
+    echo "❌ $file chưa đúng format và đang được stage 1 phần (git add -p)."
+    echo "   → Chạy: gofmt -w \"$file\" rồi stage lại phần cần commit."
+    exit 1
+  fi
+
+  # - gofmt -w: format và ghi đè trực tiếp lên file
+  # - git add: stage lại bản đã format để commit đúng bản chuẩn
+  gofmt -w "$file"
+  git add "$file"
+  echo "✨ Đã tự format: $file"
+done
+
+# 4. Kiểm tra lỗi ngữ nghĩa mà gofmt không bắt được
+# - gofmt chỉ kiểm tra cú pháp; go vet còn type-check (biến chưa khai báo, sai kiểu,
+#   import thiếu...) và bắt thêm các lỗi hay gặp (vd: sai format trong Printf)
+# - Lưu ý: go vet chạy trên file trên ổ đĩa (không phải bản đã stage)
+# - Lỗi "no required module provides package ..." → chạy go mod tidy để tải dependency
+echo "🔎 Đang chạy go vet ./..."
+if ! go vet ./...; then
+  echo "❌ go vet báo lỗi — đã chặn commit!"
+  exit 1
+fi
+
+echo "✅ Format & kiểm tra cú pháp hoàn tất!"
