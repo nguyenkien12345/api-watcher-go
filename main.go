@@ -110,14 +110,13 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 			}
 
 			// - Nếu file rules.json không tồn tại nhưng user có truyền -watch → bỏ qua file, xuống phần dùng -watch
-		} 
-		// - Khi file tồn tại (else)
-		else {
+		} else {
+			// - Khi file tồn tại (else)
 			// - info: thông tin metadata của file rules.json vừa lấy từ os.Stat(...)
 			// - .ModTime() (Modification Time): lấy mốc thời gian chỉnh sửa/lưu gần nhất của file đó (vd 2026-12-06 00:05:12 +0700)
 			// => Dòng này lưu mốc thời gian đó vào fileModTime để đem so với lần nạp trước (w.rulesModTime), kiểm tra xem bạn có vừa sửa và lưu (Ctrl+S) file rules.json hay không
 			fileModTime = info.ModTime()
-			
+
 			// - w.rulesMu là ổ khóa dùng chung cho cả cặp w.rules và w.rulesModTime:
 			// - Hình dung: w.rules và w.rulesModTime là 2 món đồ trong cùng 1 cái tủ, còn w.rulesMu là ổ khóa của cái tủ. Muốn lấy đồ ra xem thì bạn khóa/mở ổ khóa tủ (w.rulesMu), chứ không vặn khóa trực tiếp lên món đồ (w.rulesModTime)
 
@@ -125,7 +124,7 @@ func (w *Watcher) reloadRulesIfNeeded(force bool) error {
 			// - Cực kỳ quan trọng: phía dưới hàm sẽ gọi w.rulesMu.Lock() (khóa ghi). Nếu dùng defer w.rulesMu.RUnlock(), chính goroutine này vẫn đang ôm RLock mà đi xin Lock() → deadlock (treo vĩnh viễn)!
 			w.rulesMu.RLock()
 
-            // - fileModTime.After(w.rulesModTime): Kiểm tra thời điểm sửa file có mới hơn lần nạp gần nhất không
+			// - fileModTime.After(w.rulesModTime): Kiểm tra thời điểm sửa file có mới hơn lần nạp gần nhất không
 			// - Nếu force == false và file chưa đổi
 			unchanged := !force && !fileModTime.After(w.rulesModTime)
 			w.rulesMu.RUnlock()
@@ -807,13 +806,14 @@ func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
 			valB, inB := vb[k]
 			// - !inA || !inB: key bị xoá (có ở a, mất ở b) hoặc thêm mới (không có ở a, mới xuất hiện ở b) → ghi subPath vào *out rồi continue
 			// - Tại sao phải lấy thêm inA, inB? Để phân biệt 2 trường hợp mà val đều bằng nil
-			// - VD: 
+			// - VD:
 			// - {"email": null} → val = nil, in = true (key có tồn tại, giá trị là null)
 			// - {} → val = nil, in = false (key không tồn tại)
 			if !inA || !inB {
 				*out = append(*out, subPath)
 				continue
 			}
+			// - Có ở cả 2 bên → gọi đệ quy kiểm tra sâu giá trị bên trong valA và valB
 			collectDiffPaths(subPath, valA, valB, out, maxDiffs)
 		}
 
@@ -838,8 +838,8 @@ func collectDiffPaths(path string, a, b any, out *[]string, maxDiffs int) {
 
 	// 2) i = 1: gọi collectDiffPaths("$.items[1]", {"price": 200}, {"price": 999}, ...)
 	// → đi vào nhánh map → so key price ("$.items[1].price") → 200 != 999 → ghi "$.items[1].price" vào *out
-	
-	// => Dòng if len(*out) >= maxDiffs { return } trong vòng for chỉ để dừng sớm: nếu mảng dài 1000 phần tử mà mới tới i = 5 đã tìm đủ 3 khác biệt thì thoát ngay, không duyệt 995 phần tử còn lại 
+
+	// => Dòng if len(*out) >= maxDiffs { return } trong vòng for chỉ để dừng sớm: nếu mảng dài 1000 phần tử mà mới tới i = 5 đã tìm đủ 3 khác biệt thì thoát ngay, không duyệt 995 phần tử còn lại
 	case []any:
 		vb, ok := b.([]any)
 		// - Nếu b không phải mảng hoặc 2 mảng khác độ dài → ghi luôn dạng $.items (len 2->3) rồi dừng nhánh này (dùng lenSlice(b) để trả về 0 an toàn nếu b không phải mảng)
@@ -1339,7 +1339,7 @@ func main() {
 
 	// - HandleConnect(goproxy.AlwaysMitm): Với mọi kết nối HTTPS (CONNECT), bật MITM (dùng ca.crt) để giải mã và đọc được URL/body bên trong
 	proxy.OnRequest().HandleConnect(goproxy.AlwaysMitm)
-    // - Gắn 2 hook chính: HandleRequest (sửa header trước khi đi ra server) và HandleResponse (đọc body, so sánh Diff, bắn Toast khi nhận về)
+	// - Gắn 2 hook chính: HandleRequest (sửa header trước khi đi ra server) và HandleResponse (đọc body, so sánh Diff, bắn Toast khi nhận về)
 	proxy.OnRequest().DoFunc(watcher.HandleRequest)
 	proxy.OnResponse().DoFunc(watcher.HandleResponse)
 
@@ -1359,7 +1359,7 @@ func main() {
 	// - defer stop(): Chống rò rỉ goroutine: signal.NotifyContext chạy 1 goroutine ngầm để nghe tín hiệu hệ điều hành; stop() giúp tắt goroutine đó và giải phóng tài nguyên
 	defer stop()
 
-	// - Ngay khi main() chạy tới dòng go func() { ... }() thì Go lập tức tạo goroutine mới và đưa vào chạy ngay (thường chỉ sau vài micro-giây). Cùng lúc đó, main() không chờ mà trượt thẳng xuống <-ctx.Done() đứng canh Ctrl+C 
+	// - Ngay khi main() chạy tới dòng go func() { ... }() thì Go lập tức tạo goroutine mới và đưa vào chạy ngay (thường chỉ sau vài micro-giây). Cùng lúc đó, main() không chờ mà trượt thẳng xuống <-ctx.Done() đứng canh Ctrl+C
 	// - Dùng go func() khi việc đó tốn thời gian (hoặc chạy mãi không dừng) và luồng hiện tại không cần chờ nó xong để làm bước tiếp theo
 	go func() {
 		// + Đoạn này bắt buộc phải bọc trong go func() { ... }() để tách ra 2 luồng chạy song song:
@@ -1368,8 +1368,8 @@ func main() {
 
 		// - Nếu gọi trực tiếp (KHÔNG có go func()) thì sẽ như sau:
 		// - main() chạy tới srv.ListenAndServe() ──► ĐỨNG KẸT MÃI Ở ĐÂY!
-        // - ✗ Không bao giờ chạy xuống <-ctx.Done()
-        // - ✗ Không bao giờ chạy xuống srv.Shutdown()
+		// - ✗ Không bao giờ chạy xuống <-ctx.Done()
+		// - ✗ Không bao giờ chạy xuống srv.Shutdown()
 		// - Tệ hơn nữa: vì dòng trên bạn đã dùng signal.NotifyContext (chặn hành vi tắt ngay của Ctrl+C), nên khi bấm Ctrl+C, không có ai chạy srv.Shutdown() → bấm Ctrl+C chương trình sẽ treo cứng, không tắt được luôn!
 
 		log.Printf("🚀 API Watcher đang chạy tại http://%s (Theo dõi %d API rules)...", cfg.Addr, len(watcher.rules))
