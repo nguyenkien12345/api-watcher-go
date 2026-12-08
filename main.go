@@ -13,9 +13,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -435,10 +437,21 @@ func (w *Watcher) notifyAsync(key, title, message string) {
 	w.toastMu.Unlock()
 
 	go func() {
-		if err := beeep.Notify(title, message, ""); err != nil {
+		if err := sendDesktopNotification(title, message); err != nil {
 			log.Printf("⚠️ Không thể hiển thị Toast: %v", err)
 		}
 	}()
+}
+
+// + Hàm sendDesktopNotification bắn thông báo desktop:
+// - Trên macOS (darwin): gọi thẳng osascript (truyền title & message qua argv để an toàn với dấu nháy và xuống dòng), vì beeep v0.12 hay bị macOS mới ẩn ngầm với binary CLI
+// - Trên Windows/Linux: dùng beeep.Notify như mặc định
+func sendDesktopNotification(title, message string) error {
+	if runtime.GOOS == "darwin" {
+		script := "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run"
+		return exec.Command("osascript", "-e", script, title, message).Run()
+	}
+	return beeep.Notify(title, message, "")
 }
 
 // ============================================================================
